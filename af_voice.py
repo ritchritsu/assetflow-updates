@@ -134,6 +134,192 @@ def remove_music(ff, D, it, job, base_done, total, ov):
 prog_t = [0.0]
 
 # ---------------------------------------------------------------- main
+
+# ---------------------------------------------------------------- keep only the main speaker
+# Speaker recognition: WeSpeaker ResNet293-LM (most accurate open English model: VoxCeleb1-O EER 0.53 %, 114 MB) on the GPU;
+# ResNet34-LM (26 MB, 4x lighter) when there is no GPU or the big one can't be downloaded. Same input for both.
+SPK_MODELS = [("Wespeaker/wespeaker-voxceleb-resnet293-LM", "voxceleb_resnet293_LM.onnx", "~114 MB"),
+              ("Wespeaker/wespeaker-voxceleb-resnet34-LM", "voxceleb_resnet34_LM.onnx", "~26 MB")]
+def speaker_model(models):
+    import onnxruntime as ort
+    avail = ort.get_available_providers()
+    prov = [p for p in ("CUDAExecutionProvider", "CPUExecutionProvider") if p in avail]
+    order = SPK_MODELS if "CUDAExecutionProvider" in avail else SPK_MODELS[1:] + SPK_MODELS[:1]
+    err = None
+    for repo, fn, size in order:
+        local = os.path.join(models, fn)
+        try:
+            if not os.path.exists(local):
+                from huggingface_hub import hf_hub_download
+                say(ev="stage", msg="Downloading the voice-recognition model (once, %s)…" % size)
+                got = hf_hub_download(repo, fn, cache_dir=os.path.join(models, "hf"))
+                shutil.copyfile(got, local + ".part"); os.replace(local + ".part", local)
+            so = ort.SessionOptions(); so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            sess = ort.InferenceSession(local, so, providers=prov)
+            if "CUDAExecutionProvider" in avail and "CUDAExecutionProvider" not in sess.get_providers() and fn == SPK_MODELS[0][1]:
+                continue   # the GPU didn't start: the big model on the CPU is too slow, use the light one
+            return sess, fn
+        except Exception as e:
+            err = e
+    raise err or RuntimeError("no speaker model")
+
+def _spk_embed(sess, n, get, bs=64):
+    """get(i) -> [T, 80] features of window i (all the same T). Batched (GPU); one at a time if the model only takes batch 1."""
+    import numpy as np
+    iname = sess.get_inputs()[0].name; out = []; i = 0; last = 0.0
+    while i < n:
+        j = min(n, i + bs)
+        try:
+            out.append(sess.run(None, {iname: np.stack([get(t) for t in range(i, j)]).astype(np.float32)})[0])
+        except Exception:
+            if bs == 1: raise
+            bs = 1; continue
+        i = j
+        if time.time() - last > 1.5:
+            last = time.time(); say(ev="stage", msg="Recognising voices… %d%%" % (100 * i // n))
+    E = np.concatenate(out, 0).reshape(n, -1)
+    return E / (np.linalg.norm(E, axis=1, keepdims=True) + 1e-9)
+
+def _spk_decide(E):
+    """E: unit embeddings, one per speech window. Returns (is_other bool[], number of other voices, main median similarity).
+    Main speaker = the biggest group. A window is someone else only when it matches one of the OTHER voices better than the
+    main one (relative test, so a hoarse/yelling streamer stays his), or when it's very far from the main voice."""
+    import numpy as np
+    n = len(E); c = E.mean(0)
+    for _ in range(6):
+        c = c / (np.linalg.norm(c) + 1e-9); sim = E @ c
+        keep = sim >= np.quantile(sim, 0.4); c = E[keep].mean(0)
+    c = c / (np.linalg.norm(c) + 1e-9); sm = E @ c
+    core = sm[sm >= np.quantile(sm, 0.4)]
+    med = float(np.median(core)); spread = float(np.median(np.abs(core - med))) + 1e-3
+    # possibly someone else: far below the streamer's usual match, so he isn't really in that window either
+    # (when he talks over a game voice his part keeps the window close to him, and the window stays with him)
+    loose = sm < min(0.45 * med, med - 4 * spread)
+    hard = sm < min(0.15 * med, med - 6 * spread)             # certainly someone else
+    other = hard.copy(); voices = 0
+    cand = np.where(loose)[0]
+    if len(cand) >= 3:
+        X = E[cand]; K = int(min(4, max(1, len(cand) // 6)))
+        # spherical k-means++ on the candidates: the other voices (goblin, narrator, teammate…)
+        rng = np.random.default_rng(0); C = [X[rng.integers(len(X))]]
+        for _ in range(K - 1):
+            d = 1 - np.max(X @ np.stack(C).T, axis=1); d = np.maximum(d, 0)
+            C.append(X[rng.choice(len(X), p=d / d.sum())] if d.sum() > 0 else X[rng.integers(len(X))])
+        C = np.stack(C)
+        for _ in range(20):
+            lab = np.argmax(X @ C.T, axis=1)
+            C = np.stack([X[lab == j].mean(0) if np.any(lab == j) else C[j] for j in range(K)])
+            C = C / (np.linalg.norm(C, axis=1, keepdims=True) + 1e-9)
+        good = []
+        for j in range(K):
+            mem = X[lab == j]
+            if len(mem) < 2: continue
+            tight = float(np.median(mem @ C[j])); cm = float(C[j] @ c)
+            # a real other voice: its windows agree with each other, and it sits far from the streamer
+            # (the streamer yelling or whispering still lands close to his own centre, so he is never split off)
+            if tight > cm + 0.10 and cm < 0.45: good.append(j)
+        if good:   # count distinct voices: clusters that are really one person get merged
+            G = C[good]; groups = []
+            for j in range(len(good)):
+                for gr in groups:
+                    if float(G[j] @ G[gr[0]]) > 0.6: gr.append(j); break
+                else: groups.append([j])
+            voices = len(groups)
+        if good:
+            so = np.max(E @ C[good].T, axis=1)
+            other |= loose & (so > sm + 0.05)
+    return other, voices, med
+
+def _spk_mask(n, sr, wins, other, mono=None, min_other=0.35, fade=0.04):
+    """wins: (start, end) in samples at sr for this file; other: bool per window. Per-sample Hann-weighted vote of the windows
+    that cover it; someone else where most of the weight says so. Stretches shorter than min_other stay (no chopping)."""
+    import numpy as np
+    vo = np.zeros(n, dtype=np.float32); vw = np.zeros(n, dtype=np.float32)
+    for (a, b), o in zip(wins, other):
+        b = min(b, n)
+        if b <= a: continue
+        w = np.hanning(b - a + 2)[1:-1].astype(np.float32)
+        vw[a:b] += w
+        if o: vo[a:b] += w
+    oth = (vw > 0) & (vo > 0.5 * vw)
+    # drop short blips
+    d = np.diff(np.concatenate(([0], oth.astype(np.int8), [0])))
+    st, en = np.where(d == 1)[0], np.where(d == -1)[0]
+    mn = int(min_other * sr)
+    hop = max(1, sr // 100); reach = int(0.75 * sr)
+    if mono is not None:
+        nf = len(mono) // hop
+        env = np.sqrt(np.mean(mono[:nf * hop].reshape(nf, hop) ** 2, axis=1)) if nf else np.zeros(0)
+    for s, e in zip(st, en):
+        if e - s < mn: oth[s:e] = False; continue
+        if mono is None or not len(env): continue
+        # the windows are 1.5 s long, so the edges of a game line are blurry: move each edge to the quietest
+        # moment nearby (the gap between the two speakers), never into the middle of a word
+        for side in (0, 1):
+            f = (s if side == 0 else e) // hop
+            lo, hi = (max(0, f - reach // hop), f + 1) if side == 0 else (max(0, f - 1), min(nf, f + reach // hop + 1))
+            if hi - lo < 2: continue
+            z = env[lo:hi]; dist = np.abs(np.arange(lo, hi) - f) / float(reach // hop)
+            j = lo + int(np.argmin(z * (1 + 0.3 * dist)))
+            if side == 0: oth[j * hop:s] = True
+            else: oth[e:min(n, j * hop)] = True
+    mask = np.where(oth, 0.0, 1.0).astype(np.float32)
+    ramp = max(1, int(fade * sr)); ker = np.ones(ramp, dtype=np.float32) / ramp
+    return np.convolve(mask, ker, mode="same")
+
+def keep_main_speaker(items, models, win=1.5, hop=0.5):
+    """The voice stem holds every voice: the streamer AND in-game characters (a goblin shouting). Recognise who talks the most
+    (the main speaker), then move every stretch that is clearly someone else from the voice file into the rest file,
+    so the game voices follow the game volume. When unsure (two people at once, very short sounds) the voice is kept."""
+    import numpy as np, soundfile as sf, torch, torchaudio
+    sess, mname = speaker_model(models)
+    say(ev="stage", msg="Recognising whose voice is the main one…")
+    W, FB, data = [], [], []
+    w16, h16 = int(win * 16000), int(hop * 16000); T = (w16 - 400) // 160 + 1; hf = h16 // 160
+    for k, it in enumerate(items):
+        v, sr = sf.read(it["out_voice"], dtype="float32", always_2d=True)
+        m16 = torchaudio.functional.resample(torch.from_numpy(v.mean(axis=1)), sr, 16000)
+        data.append((v, sr)); n = len(m16)
+        if n < w16: FB.append(None); continue
+        # filterbank of the whole file once (in 2-minute pieces), windows are slices of it
+        parts, i0, step = [], 0, 12000
+        while 160 * i0 + 400 <= n:
+            seg = m16[160 * i0: 160 * (i0 + step - 1) + 400]
+            parts.append(torchaudio.compliance.kaldi.fbank(seg.unsqueeze(0) * 32768, num_mel_bins=80, frame_length=25, frame_shift=10,
+                                                          dither=0.0, snip_edges=True, sample_frequency=16000).numpy())
+            i0 += step
+        fb = np.concatenate(parts, 0); FB.append(fb)
+        e2 = (m16 * m16).numpy(); cs = np.concatenate(([0.0], np.cumsum(e2, dtype=np.float64)))
+        peak = float(np.percentile(np.abs(m16.numpy()[:: max(1, n // 2000000)]), 99.5)) + 1e-9
+        for f0 in range(0, len(fb) - T + 1, hf):
+            a = f0 * 160; b = a + w16
+            if np.sqrt((cs[min(b, n)] - cs[a]) / w16) < peak * 0.03: continue   # silence / breaths: nobody to recognise
+            W.append((k, a, b, f0))
+    if len(W) < 8: say(ev="stage", msg="Too little speech to tell voices apart: voice kept as it is"); return 0
+    def get(t):
+        k, a, b, f0 = W[t]; x = FB[k][f0:f0 + T]; return x - x.mean(axis=0, keepdims=True)
+    E = _spk_embed(sess, len(W), get)
+    other, voices, med = _spk_decide(E)
+    if med < 0.3:
+        say(ev="stage", msg="No single main voice found (similarity %.2f): voice kept as it is" % med); return 0
+    say(ev="stage", msg="Main voice found; %d other voice%s found (%s)" % (voices, "" if voices == 1 else "s", mname.split("_")[1]))
+    moved = 0.0
+    for k, it in enumerate(items):
+        v, sr = data[k]; n = len(v); r = sr / 16000.0
+        sel = [(int(a * r), int(b * r)) for (kk, a, b, _f) in W if kk == k]
+        osel = [o for (kk, a, b, _f), o in zip(W, other) if kk == k]
+        if not any(osel): continue
+        mask = _spk_mask(n, sr, sel, osel, v.mean(axis=1))
+        if mask.min() > 0.999: continue
+        x, xs = sf.read(it["out_rest"], dtype="float32", always_2d=True)
+        L = min(len(x), n); m = mask[:L, None]
+        x[:L] += v[:L] * (1 - m); v = v.copy(); v[:L] *= m
+        info = sf.info(it["out_voice"]); sf.write(it["out_voice"] + ".tmp.wav", v, sr, subtype=info.subtype)
+        info2 = sf.info(it["out_rest"]); sf.write(it["out_rest"] + ".tmp.wav", x, xs, subtype=info2.subtype if info2.subtype != "PCM_16" else "PCM_24")
+        os.replace(it["out_voice"] + ".tmp.wav", it["out_voice"]); os.replace(it["out_rest"] + ".tmp.wav", it["out_rest"])
+        moved += float((1 - mask).sum()) / sr
+    return moved
+
 def run(job):
     ff = job["ffmpeg"]
     os.environ["PATH"] = os.path.dirname(ff) + os.pathsep + os.environ.get("PATH", "")   # audio-separator looks for ffmpeg on PATH
@@ -241,6 +427,12 @@ def run(job):
             try: os.remove(it["raw_voice"])
             except Exception: pass
             done_s[0] += cur["len"]; say(ev="item", key=it["key"])
+    if mode == "voice" and job.get("main_only"):
+        try:
+            sec = keep_main_speaker(items, job["models"])
+            say(ev="stage", msg="Other voices moved to the game track: %.1f s" % sec)
+        except Exception as e:
+            say(ev="stage", msg="Couldn't separate the other voices (%s): voice kept as it is" % str(e)[:150])
     say(ev="done")
 
 if __name__ == "__main__":

@@ -164,6 +164,7 @@ const Pn = el("div", null,
   '<div class="afv-row" id="afv-trow"><span>Track</span><select id="afv-track"></select></div><div class="afv-cap" id="afv-what"></div></div>' +
   '<div class="afv-card"><div class="afv-step"><b>3</b>How to add it</div><div class="afv-seg" id="afv-out"><button data-v="clips">Linked to clips</button><button data-v="one">One long file</button></div><div class="afv-cap" id="afv-outcap"></div></div>' +
   '<div class="afv-card"><div class="afv-step"><b>4</b>Extras</div><div class="afv-tog" id="afv-cleanT"><button class="afv-sw" id="afv-clean"></button><div><span>Clean up the voice</span><i>Removes background noise, fans and hum from the voice. Adds about a third more time.</i></div></div>' +
+  '<div class="afv-tog" id="afv-mainT"><button class="afv-sw" id="afv-main"></button><div><span>Only the main voice</span><i>Learns whose voice it is (whoever talks the most) and moves in-game character voices (goblins, announcers, NPCs) to the game track, so they follow the game volume.</i></div></div>' +
   '<div class="afv-tog" id="afv-muteT" style="margin-top:10px"><button class="afv-sw" id="afv-mute"></button><div><span>Mute the original track</span><i>So you hear only the new voice + everything-else tracks.</i></div></div></div>' +
   '<div><button class="afv-go" id="afv-go">Remove music</button><div class="afv-under"><span id="afv-sub"></span><button class="afv-link" id="afv-stop" style="display:none">Stop</button></div></div>' +
   '<div class="afv-res" id="afv-res"></div>' +
@@ -178,7 +179,7 @@ $("afv-linkall").onclick = async () => { const b = $("afv-linkall"); if (b.disab
   finally { b.disabled = false; b.textContent = "Link all clips in this sequence"; } };
 const prog = (b, f) => b.style.setProperty("--p", f == null ? "0%" : Math.round(Math.max(0, Math.min(1, f)) * 100) + "%");
 const sw = (id, key, def) => { const b = $(id); let on = LS.get(key, def ? "1" : "0") === "1"; b.classList.toggle("on", on); b.parentNode.onclick = () => { on = !on; LS.set(key, on ? "1" : "0"); b.classList.toggle("on", on); }; return () => on; };
-const cleanOn = sw("afv-clean", "afv_clean2", false), muteOn = sw("afv-mute", "afv_mute", true);
+const mainOn = sw("afv-main", "afv_main", true), cleanOn = sw("afv-clean", "afv_clean2", false), muteOn = sw("afv-mute", "afv_mute", true);
 let scope = LS.get("afv_scope", "track"), mode = LS.get("afv_mode2", "nomusic"), outM = LS.get("afv_out", "clips"), info = null, busy = false, stop = false, undo = null;
 const goLabel = () => mode === "nomusic" ? "Remove music" : "Isolate voice";
 function drawOpts(){
@@ -186,7 +187,7 @@ function drawOpts(){
   $("afv-out").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === outM));
   $("afv-modecap").innerHTML = mode === "nomusic" ? "Keeps his voice and the game sounds exactly as they are and takes out only the music, so you can add new music. Result: one new track." : "Voice on one new track, everything else (game sounds + music) on another, so you can level or enhance the voice on its own.";
   $("afv-outcap").innerHTML = outM === "one" ? "<b>Fastest.</b> One clip that runs the whole sequence, on its own track. Use it when you won't reorder or trim clips any more." : "Each piece sits under its clip and is <b>linked</b> to it, so it moves when you move or reorder clips.";
-  $("afv-cleanT").style.display = mode === "voice" ? "" : "none"; if (!busy) $("afv-go").textContent = goLabel(); }
+  $("afv-cleanT").style.display = $("afv-mainT").style.display = mode === "voice" ? "" : "none"; if (!busy) $("afv-go").textContent = goLabel(); }
 $("afv-mode").querySelectorAll("button").forEach(b => b.onclick = () => { mode = b.dataset.v; LS.set("afv_mode2", mode); drawOpts(); });
 $("afv-out").querySelectorAll("button").forEach(b => b.onclick = () => { outM = b.dataset.v; LS.set("afv_out", outM); drawOpts(); }); drawOpts();
 function drawScope(){ $("afv-scope").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === scope)); $("afv-trow").style.display = scope === "track" ? "" : "none"; what(); }
@@ -220,7 +221,7 @@ $("afv-go").onclick = async () => { if (busy) return; busy = true; stop = false;
     else { srcTrack = +$("afv-track").value; if (!(srcTrack >= 0)) throw new Error("Choose a track."); pick = t => t.i === srcTrack; }
     const M = mode, one = outM === "one", clean = M === "voice" && cleanOn(), J = planJob(S, pick, clean, M); if (!J.clips.length) throw new Error("Nothing to process" + (J.skipped.speed ? " (clips with changed speed can't be done yet)" : "") + ".");
     const T = one ? planTimeline(J, M, clean) : null; if (T) J.items = T.items;
-    const job = { ffmpeg: ffmpeg(), models: P.models, work: P.work, mode: M, clean, overlap: 2, batch: 4, msst: P.msst, dnr_config: P.dnrCfg, dnr_weights: P.dnrW, timeline: T ? T.tl : null,
+    const job = { ffmpeg: ffmpeg(), models: P.models, work: P.work, mode: M, clean, main_only: M === "voice" && mainOn(), overlap: 2, batch: 4, msst: P.msst, dnr_config: P.dnrCfg, dnr_weights: P.dnrW, timeline: T ? T.tl : null,
       items: J.items.map(it => ({ key: it.key, file: it.file, stream: it.stream, a: it.a, b: it.b, out_voice: it.out_voice, out_rest: it.out_rest, raw_voice: it.raw_voice })) };
     const jf = path.join(P.work, "job_" + Date.now() + ".json"); fs.mkdirSync(P.work, { recursive: true }); fs.writeFileSync(jf, JSON.stringify(job));
     const mins = J.items.reduce((s, it) => s + (it.b - it.a), 0) / 60; blog("job " + M + (one ? " one-file" : " linked") + ", " + J.items.length + " stretches, " + mins.toFixed(1) + " min of audio, clean=" + clean);
