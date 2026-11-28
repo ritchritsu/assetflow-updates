@@ -15,7 +15,7 @@ const toast = t => { try { const d = document.createElement("div"); d.textConten
 async function check(){
   let base = ""; try { base = fs.readFileSync(P("update_url.txt"), "utf8").trim().replace(/\/+$/, ""); } catch (e) {}
   if (!base) return;
-  const man = JSON.parse((await get(base + "/version.json")).toString("utf8")), have = ver();
+  const man = JSON.parse((await get(base + "/version.json?t=" + Date.now())).toString("utf8")), have = ver();
   if (!(+man.v > have)) return;
   const files = (man.files || []).filter(f => typeof f === "string" && !/(^|[\\/])\.\.([\\/]|$)/.test(f) && !path.isAbsolute(f));
   const got = []; for (const f of files) got.push([f, await get(base + "/" + f.split(/[\\/]/).map(encodeURIComponent).join("/"))]);   // download everything first: never half an update

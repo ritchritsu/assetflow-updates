@@ -62,6 +62,18 @@ const PRESETS = [
   { cat: "Character", id: "underwater", name: "Underwater", tip: "Deep, wobbly, swallowed by water. Drowning, dream-sinking, blackout moments.", kind: "verb", t60: 1.2, lp: 500, pre: 10, wet: 0.3, tail: 1.0, dry: "lowpass=f=450,lowpass=f=450,vibrato=f=5:d=0.25,volume=3.3" },
   { cat: "Character", id: "muffled", name: "Muffled (next room)", tip: "Heard through a wall or a closed door.", kind: "verb", t60: 0.5, lp: 650, pre: 5, wet: 0.35, tail: 0.5, pre_: "lowpass=f=650,lowpass=f=650,volume=2" },
   { cat: "Character", id: "dream", name: "Dream / flashback", tip: "Soft, chorused and far away: memories, flashbacks, inner thoughts.", kind: "verb", t60: 3.5, lp: 6000, pre: 40, wet: 0.5, tail: 3.0, dry: "lowpass=f=7000,chorus=0.6:0.9:45|55:0.35|0.3:0.25|0.4:2|2.5", wetPre: "chorus=0.6:0.9:45|55:0.35|0.3:0.25|0.4:2|2.5" },
+  /* voice polish: clean-up chains, same loudness in as out (no reverb, nothing added to the clip's length) */
+  { cat: "Voice polish", id: "vp_clear", name: "YouTube clear", tip: "Rumble cut, presence lift, harsh S tamed, gentle compression. The everyday 'make it sound pro' button.", kind: "chain", tail: 0,
+    chain: "highpass=f=80,equalizer=f=250:t=q:w=1:g=-2,equalizer=f=3500:t=q:w=1.2:g=3,deesser=i=0.4,acompressor=threshold=0.125:ratio=3:attack=8:release=120:makeup=1.6" },
+  { cat: "Voice polish", id: "vp_warm", name: "Warm podcast", tip: "Fuller, softer, radio-host warmth. Good for calm talking and storytelling.", kind: "chain", tail: 0,
+    chain: "highpass=f=70,equalizer=f=140:t=q:w=1:g=3,equalizer=f=4500:t=q:w=1.5:g=-2,deesser=i=0.3,acompressor=threshold=0.1:ratio=2.5:attack=15:release=200:makeup=1.5" },
+  { cat: "Voice polish", id: "vp_thin", name: "Thin mic rescue", tip: "For laptop / headset / phone mics: adds body, cuts hiss and boxiness.", kind: "chain", tail: 0,
+    chain: "highpass=f=90,afftdn=nf=-30,equalizer=f=180:t=q:w=1:g=4,equalizer=f=900:t=q:w=1.2:g=-3,equalizer=f=3000:t=q:w=1:g=2,deesser=i=0.4,acompressor=threshold=0.125:ratio=3:attack=8:release=120:makeup=1.7" },
+  { cat: "Voice polish", id: "vp_noise", name: "Noisy room cleanup", tip: "Fan, AC, PC hum and background noise pulled down between and under words.", kind: "chain", tail: 0,
+    chain: "highpass=f=90,afftdn=nf=-25:tn=1,agate=threshold=0.02:ratio=2:attack=5:release=180,acompressor=threshold=0.125:ratio=2.5:attack=10:release=150:makeup=1.4" },
+  { cat: "Voice polish", id: "vp_ess", name: "Tame harsh S's", tip: "Only softens sharp S / SH / T sounds. Nothing else changes.", kind: "chain", tail: 0, chain: "deesser=i=0.6:m=0.6:f=0.5" },
+  { cat: "Voice polish", id: "vp_hype", name: "Hype / shouting", tip: "Loud reactions and shouts: controls peaks hard so they hit without clipping or hurting ears.", kind: "chain", tail: 0,
+    chain: "highpass=f=90,equalizer=f=3000:t=q:w=1:g=2,deesser=i=0.5,acompressor=threshold=0.08:ratio=6:attack=3:release=80:makeup=2.3" },
   { cat: "Character", id: "godvoice", name: "Voice of god", tip: "Deeper voice in a vast space. Epic narrator, boss, prophecy.", kind: "verb", t60: 3.0, lp: 5000, pre: 35, wet: 0.4, tail: 3.0, pre_: DEEPER, dry: "bass=g=4" }
 ];
 /* the ffmpeg input chain for the channels a clip actually plays. streams: channel count of each audio stream in the file;
@@ -109,6 +121,8 @@ function renderArgs(src, a, b, p, wet, ir, out, afir, pick){
     return { args: A.concat(p.echo ? [] : ["-i", ir], ["-filter_complex", IN + fmt + ",asplit=2[d][s];[s]atrim=start=" + (len - L).toFixed(4) + ",asetpts=PTS-STARTPTS,apad=pad_dur=" + tail.toFixed(4) + "[x];" + fx + ",afade=t=in:st=0:d=" + (L * 0.5).toFixed(4) + ",adelay=" + ns + "S|" + ns + "S[e];[d][e]amix=inputs=2:duration=longest:normalize=0," + LIM + END(len + tail) + "[o]"], enc), pre: 0, len: len + tail }; }
   if (p.kind === "echo") {
     return { args: A.concat(["-filter_complex", IN + fmt + ",apad=pad_dur=" + tail.toFixed(2) + ",aecho=0.9:0.9:" + p.taps + ":" + p.decays + "," + LIM + END(len + tail) + "[o]"], enc), pre: 0, len: len + tail }; }
+  if (p.kind === "chain") {
+    return { args: A.concat(["-filter_complex", IN + fmt + "," + p.chain + "," + LIM + END(len) + "[o]"], enc), pre: 0, len: len }; }
   if (p.kind === "phone") {
     return { args: A.concat(["-filter_complex", IN + fmt + ",highpass=f=320,highpass=f=320,lowpass=f=3200,lowpass=f=3200,acompressor=threshold=0.1:ratio=6:attack=5:release=60,volume=2.4," + LIM + END(len) + "[o]"], enc), pre: 0, len }; }
   throw new Error("unknown preset " + p.id); }
@@ -162,7 +176,8 @@ $("afr-go").onclick = async () => { if (busy) return; busy = true; const b = $("
     st("Reading your selection…"); const S = await callJ("afr_sel");
     const C = S.clips.filter(c => c.path && !c.dis), slow = C.filter(c => Math.abs(c.spd - 1) > 0.01);
     if (!S.clips.length) throw new Error("Select one or more audio clips in the timeline first (click them, Shift-click for more).");
-    if (!C.length) throw new Error("The selected clips have no media file (or are switched off).");
+    if (!C.length) { const w = S.clips.map(c => c.dis ? "switched off" : c.why || "no media file")[0];
+      throw new Error(/nested/.test(w) ? "The selected clip is a nested sequence. Un-nest it (Tools → Un-nest) or apply reverb inside the nest." : w === "remix" ? "This music clip was made by Premiere's Remix, so it has no single audio file. Right-click it → Render and Replace, then apply reverb to the new clip." : /offline/.test(w) ? "The selected clip's media is offline: relink it in Premiere first." : "Can't find the audio file for the selected clip (" + w + ")."); }
     const old = C.filter(c => c.sub); if (old.length) throw new Error("A selected clip (named \u201c… (audio)\u201d) is a leftover from an older Undo and has no matching video above it to take its timing from. Drag the original clip in again (or Ctrl+Z in Premiere), then apply.");
     const use = C.filter(c => Math.abs(c.spd - 1) <= 0.01); if (!use.length) throw new Error("Speed-changed clips aren't supported yet: set them back to 100% first.");
     const afir = await afirOpt(), ir = await irFor(p); fs.mkdirSync(REN, { recursive: true });

@@ -147,8 +147,10 @@ function lookOf(p){ const f = []; p.fx.forEach(F => { const n = F.dn, P = x => {
   return f.join(" "); }
 const prevStyle = el("style"); document.head.appendChild(prevStyle); const prevDone = new Set();
 const VIS = new Set();
-const seen = new IntersectionObserver(E => { E.forEach(e => { const c = e.target; if (e.isIntersecting) { VIS.add(c); c._play && c._play(); } else { VIS.delete(c); stop(c); } });
-  [...VIS].filter(c => c.isConnected && !PLAY.has(c)).sort((a, b) => a.offsetTop - b.offsetTop).forEach(c => c._play && c._play()); }, { root: null, rootMargin: "60px" });   // a freed slot goes to the next visible card
+/* cards coming into view start, cards leaving stop: batched once per frame, and no layout reads (reading positions in here froze scrolling for 1-2 s) */
+let visQ = 0;
+const seen = new IntersectionObserver(E => { E.forEach(e => { const c = e.target; if (e.isIntersecting) VIS.add(c); else { VIS.delete(c); stop(c); } });
+  if (!visQ) visQ = requestAnimationFrame(() => { visQ = 0; for (const c of VIS) { if (PLAY.size >= MAXP) break; if (c.isConnected && !PLAY.has(c) && c._play) c._play(); } }); }, { root: null, rootMargin: "60px" });
 const watch = c => { try { seen.observe(c); } catch (e) { c.classList.add("play"); } };
 const pkey = p => p._k || (p._k = p.n.trim().toLowerCase() + "|" + p.ty + "|" + JSON.stringify(p.fx));   // computed once per preset, not on every keystroke
 function mine(G){ if (!LIB) { G.innerHTML = '<div class="afa-where">Reading your presets…</div>'; if (Pn.classList.contains("open")) setTimeout(() => { loadLib(); grid(); }, 30); return; }   // read only once the page is opened (keeps AssetFlow's start-up fast)
@@ -225,19 +227,24 @@ let tick = null, scrolling = 0;
 function runPreviews(){ if (tick) return;
   Pn.addEventListener("scroll", () => { scrolling = performance.now(); }, { passive: true, capture: true });   // nothing moves while you scroll
   tick = setInterval(() => { if (document.hidden || !Pn.classList.contains("open") || !PLAY.size || performance.now() - scrolling < 250) return; const now = performance.now();
-    PLAY.forEach(v => { if (v.gpu) return; const ph = (now % v.period) / v.period, f = Math.min(1, ph / 0.7), q = pose(v.T, f, v.smooth); if (v.last === q[0] + q[1]) return; v.last = q[0] + q[1]; v.tile.style.transform = q[0]; v.tile.style.opacity = q[1]; }); }, 1000 / 20); }
+    PLAY.forEach(v => { if (v.gpu || v.anim) return; const ph = (now % v.period) / v.period, f = Math.min(1, ph / 0.7), q = pose(v.T, f, v.smooth); if (v.last === q[0] + q[1]) return; v.last = q[0] + q[1]; v.tile.style.transform = q[0]; v.tile.style.opacity = q[1]; }); }, 1000 / 20); }
 /* with the GPU drawing, previews are plain CSS animations: the graphics card moves them at full frame rate with no CPU work.
    Without it (software drawing), a 20 fps timer moves them instead, which costs far less than redrawing 60 times a second. */
 const GPU = (() => { try { const g = document.createElement("canvas").getContext("webgl"); if (!g) return false; const d = g.getExtension("WEBGL_debug_renderer_info"), r = String(d ? g.getParameter(d.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER));
   return !/swiftshader|llvmpipe|software|basic render|microsoft basic/i.test(r); } catch (e) { return false; } })();
 const gpuRules = el("style"); document.head.appendChild(gpuRules); const gpuDone = new Set(); let gpuN = 0;
 const MAXP = 60;
-function play(c, T, dur, smooth){ const tile = c.querySelector(".afa-tile"); if (!tile || !T || !T.length) return;
+/* each preview is a Web Animation built from the keyframes themselves: the browser runs it (on the GPU when there is one) without
+   adding a CSS rule per card (every added rule made the whole panel restyle: the freezes in the log) */
+const KF = new WeakMap();
+function frames(T, smooth){ let k = KF.get(T); if (k && k.s === smooth) return k.f; const f = [], N = 24;
+  for (let i = 0; i <= N; i++) { const o = i / N, q = pose(T, Math.min(1, o / 0.7), smooth); f.push({ offset: o, transform: q[0], opacity: +q[1] }); }
+  KF.set(T, { s: smooth, f }); return f; }
+function play(c, T, dur, smooth){ const tile = c.querySelector(".afa-tile"); if (!tile || !T || !T.length || PLAY.size >= MAXP) return;
   const period = Math.max(0.4, Math.min(2.5, dur)) / 0.7;
-  if (GPU) { let nm = c._anim; if (!nm) { nm = c._anim = "afg" + (++gpuN); gpuRules.appendChild(document.createTextNode(css(nm, T, smooth))); }
-    tile.style.willChange = "transform,opacity"; tile.style.animation = nm + " " + period.toFixed(2) + "s infinite"; PLAY.set(c, { tile, gpu: 1 }); return; }
+  if (tile.animate) { try { const a = tile.animate(frames(T, smooth), { duration: period * 1000, iterations: Infinity }); PLAY.set(c, { tile, anim: a }); return; } catch (e) {} }
   PLAY.set(c, { tile, T, period: period * 1000, smooth }); runPreviews(); }
-function stop(c){ const v = PLAY.get(c); if (!v) return; PLAY.delete(c); v.tile.style.transform = ""; v.tile.style.opacity = ""; v.tile.style.animation = ""; v.tile.style.willChange = ""; }
+function stop(c){ const v = PLAY.get(c); if (!v) return; PLAY.delete(c); if (v.anim) { try { v.anim.cancel(); } catch (e) {} } v.tile.style.transform = ""; v.tile.style.opacity = ""; v.tile.style.animation = ""; v.tile.style.willChange = ""; }
 
 /* a small scene (sky, sun, hills) so colour looks show; motion looks get a light CSS animation (cheap: opacity / transform only) */
 document.head.appendChild(el("style", null, ".afa-end{grid-column:1/-1;height:1px}.afa-lg{grid-column:1/-1;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--text3,#888);margin:6px 2px -2px}.afa-scene{position:relative;contain:none}.afa-sky{position:absolute;inset:0;background:linear-gradient(#ff9a5a 0,#d9668f 45%,#5a4f9e 100%)}.afa-sky .sun{position:absolute;left:58%;top:22%;width:20px;height:20px;border-radius:50%;background:#ffe27a}.afa-sky .h1{position:absolute;left:-10%;right:30%;bottom:0;height:42%;background:#2f6b4f;border-radius:50% 50% 0 0}.afa-sky .h2{position:absolute;left:35%;right:-15%;bottom:0;height:30%;background:#244f3b;border-radius:50% 50% 0 0}@keyframes afl-flicker{0%,100%{opacity:1}10%{opacity:.55}14%{opacity:1}40%{opacity:.8}44%{opacity:1}72%{opacity:.6}75%{opacity:1}}@keyframes afl-wobble{0%,100%{transform:translateX(0) skewX(0)}50%{transform:translateX(2px) skewX(3deg)}}@keyframes afl-shake{0%,100%{transform:translate(0)}20%{transform:translate(-2px,1px)}40%{transform:translate(2px,-1px)}60%{transform:translate(-1px,0)}80%{transform:translate(1px,1px)}}@keyframes afl-steps{0%{transform:translateX(-6px)}100%{transform:translateX(6px)}}.m-flicker .afa-sky{animation:afl-flicker .9s infinite}.m-wobble .afa-sky{animation:afl-wobble 1.2s ease-in-out infinite}.m-shake .afa-sky{animation:afl-shake .35s steps(2) infinite}.m-steps .afa-sky{animation:afl-steps 1.6s steps(8) infinite alternate}.m-pixel .afa-sky:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.18) 1px,transparent 1px) 0 0/8px 8px,linear-gradient(rgba(0,0,0,.18) 1px,transparent 1px) 0 0/8px 8px}.m-grain .afa-sky:after{content:'';position:absolute;inset:0;opacity:.35;background:radial-gradient(rgba(255,255,255,.9) .5px,transparent .9px) 0 0/3px 3px,radial-gradient(rgba(0,0,0,.9) .5px,transparent .9px) 1px 2px/4px 4px}.m-bulge .afa-sky{transform:scale(1.18);border-radius:40%}.m-pinch .afa-sky{transform:scale(.86);border-radius:12%}.m-mirror .afa-sky{transform:scaleX(-1)}"));

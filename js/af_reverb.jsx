@@ -23,12 +23,28 @@ function afr_split(seq, c, t, p){
   T.sort(function (a, b) { return a - b; }); var k = 0; for (var j = 0; j < T.length; j++) if (T[j] === t) { k = j; break; }
   return { n: T.length, k: k }; }
 /* the selected audio clips: [{t, s, e, in, out, path, name, spd, dis, pv (end of the clip before it on its track), nx (start of the next one, -1 = none), node, lvl, kf}] */
+/* the file behind a clip when getMediaPath() gives nothing (subclips, some music/remix clips): ask the project item's metadata */
+function afr_byName(nm){   /* Premiere doesn't hand over the project item for some clips (e.g. remixed music): find the file by the clip's name */
+  if (!nm) return ""; var want = String(nm).toLowerCase(), base = want.replace(/\.[a-z0-9]{2,4}$/, ""), hit = "";
+  function walk(b, d){ if (hit || d > 12) return; for (var i = 0; i < b.children.numItems && !hit; i++) { var it = b.children[i];
+      try { if (it.type === ProjectItemType.BIN) { walk(it, d + 1); continue; } } catch (e) {}
+      var n = ""; try { n = String(it.name).toLowerCase(); } catch (e) {} if (n !== want && n.replace(/\.[a-z0-9]{2,4}$/, "") !== base) continue;
+      try { var mp = it.getMediaPath(); if (mp) hit = mp; } catch (e) {} } }
+  try { walk(app.project.rootItem, 0); } catch (e) {} return hit; }
+function afr_pathOf(c){ var pi = null; try { pi = c.projectItem; } catch (e) {} if (!pi) return "";   /* remixed / generated clips: their timing doesn't match any file, so a by-name guess renders the wrong part (silence) */
+  try { var m = String(pi.getProjectMetadata() || ""), r = /<[^>]*FilePath>([^<]+)</.exec(m) || /<[^>]*MediaPath>([^<]+)</.exec(m); if (r) return r[1].replace(/&amp;/g, "&"); } catch (e) {}
+  try { var x = String(pi.getXMPMetadata() || ""), r2 = /<[^>]*filePath[^>]*>([^<]+)</i.exec(x); if (r2) return r2[1]; } catch (e) {}
+  return ""; }
+function afr_why(c){ var pi = null; try { pi = c.projectItem; } catch (e) {} if (!pi) return "remix";
+  try { if (pi.isSequence()) return "nested sequence"; } catch (e) {} try { if (pi.isOffline()) return "offline media"; } catch (e) {}
+  var n = ""; try { n = pi.name; } catch (e) {} return "no file path (" + n + ")"; }
 function afr_sel(){
   var seq = app.project.activeSequence; if (!seq) return afr_json({ error: "Open a sequence in Premiere first." });
   var L = [], fr = 1 / 30; try { fr = Number(seq.timebase) / AFR_TPS; if (!(fr > 0.001 && fr < 1)) fr = 1 / 30; } catch (e) {}
   for (var t = 0; t < seq.audioTracks.numTracks; t++) { var cl = seq.audioTracks[t].clips;
     for (var k = 0; k < cl.numItems; k++) { var c = cl[k], on = false; try { on = !!c.isSelected(); } catch (e) {} if (!on) continue;
-      var p = "", node = ""; try { p = c.projectItem ? c.projectItem.getMediaPath() : ""; node = c.projectItem ? String(c.projectItem.nodeId) : ""; } catch (e) {}
+      var p = "", node = "", why = ""; try { p = c.projectItem ? c.projectItem.getMediaPath() : ""; node = c.projectItem ? String(c.projectItem.nodeId) : ""; } catch (e) {}
+      if (!p) { p = afr_pathOf(c); if (!p) why = afr_why(c); }
       var s = c.start.seconds, e2 = c.end.seconds, i0 = c.inPoint.seconds, o0 = c.outPoint.seconds, sp = e2 > s ? (o0 - i0) / (e2 - s) : 1;
       var pv = 0, nx = -1; for (var q = 0; q < cl.numItems; q++) { if (q === k) continue; var cs0 = cl[q].start.seconds, ce0 = cl[q].end.seconds;
         if (ce0 <= s + 0.001 && ce0 > pv) pv = ce0; if (cs0 >= e2 - 0.001 && (nx < 0 || cs0 < nx)) nx = cs0; }
@@ -40,7 +56,7 @@ function afr_sel(){
           for (var vq = 0; vq < vc.numItems; vq++) { var v = vc[vq]; if (v.start.seconds > s + 0.01 || v.end.seconds < s + 0.05) continue;
             var vp = ""; try { vp = v.projectItem ? v.projectItem.getMediaPath() : ""; } catch (e) {} if (vp !== p) continue;
             i0 = v.inPoint.seconds + (s - v.start.seconds); o0 = i0 + (e2 - s); sub = false; break; } } }
-      L.push({ t: t, s: s, e: e2, "in": i0, out: o0, path: p || "", name: c.name, spd: Math.round(sp * 1000) / 1000, dis: !!c.disabled, pv: pv, nx: nx, node: node, lvl: (typeof lv === "number" ? lv : null), kf: kf, n: sib.n, k: sib.k, sub: sub }); } }
+      L.push({ t: t, s: s, e: e2, "in": i0, out: o0, path: p || "", name: c.name, spd: Math.round(sp * 1000) / 1000, dis: !!c.disabled, pv: pv, nx: nx, node: node, lvl: (typeof lv === "number" ? lv : null), kf: kf, n: sib.n, k: sib.k, sub: sub, why: why }); } }
   return afr_json({ id: String(seq.sequenceID), fr: fr, clips: L });
 }
 /* make sure `need` empty audio tracks exist (added at the bottom when missing); returns their indexes */

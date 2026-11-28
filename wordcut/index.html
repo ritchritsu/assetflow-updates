@@ -88,7 +88,7 @@ select{background:#141414;color:var(--text);border:1px solid #3a3a3a;border-radi
 #sbox{flex-wrap:wrap;row-gap:6px}#snav{flex-wrap:wrap;white-space:normal}
 #repl{background:var(--bg3);color:var(--text);border:1px solid #3a3a3a;border-radius:4px;padding:3px 6px;font:12px var(--font);outline:0}#repl:focus{border-color:var(--accent)}
 #top{flex-wrap:wrap;row-gap:6px}
-</style></head><body>
+.seg{content-visibility:auto;contain-intrinsic-size:auto 90px}</style></head><body>
 <div id="top">
  <div id="sbox"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
   <input id="find" placeholder="Search"><span id="snav"><span id="scount"></span><button class="ib" id="s-prev" title="Previous">▲</button><button class="ib" id="s-next" title="Next">▼</button><button class="ib" id="s-list" title="Show all results">☰</button><button class="ib" id="s-all" title="Strike every match">✂ all</button><input id="repl" placeholder="Replace with…" title="Correct the text of every match (the video is not changed). WordCut learns the fix for next time." style="width:110px;margin-left:4px"><button class="ib" id="s-repl" title="Replace text in every match">Fix all</button></span></div>
@@ -495,11 +495,14 @@ function render(){
     while (si < S.length && S[si].s <= w.s) { const z = S[si++]; chips += '<span class="gap' + (z.on ? " on" : "") + (z.lv ? " lv" : "") + '" data-z="' + z.k + '" title="Pause ' + (z.e - z.s).toFixed(1) + 's — click to cut">[…]</span> '; }
     const newSeg = !seg || w.c !== p.c || w.s - p.e >= brk || (w.s - seg.s > 40 && /[.?!]$/.test(p.w)) || w.s - seg.s > 75;
     if (newSeg) { if (seg) seg.h += chips, chips = ""; flush(); seg = { s: w.s, e: w.e, name: (clips[w.c] || {}).name || "Clip", first: !p || w.c !== p.c, h: chips }; chips = ""; }
-    seg.h += chips + '<span class="w' + (w.f ? " f" : "") + (w.fix ? " fix" : "") + (w.rv ? " rv" : "") + (w.x ? " x" : "") + (w.lv ? " lv" : "") + (i === curIdx ? " cur" : "") + '" data-u="' + w.uid + '">' + esc(w.w) + "</span> ";
+    seg.h += chips + '<span class="w' + (w.f ? " f" : "") + (w.fix ? " fix" : "") + (w.rv ? " rv" : "") + (w.x ? " x" : "") + (w.lv ? " lv" : "") + '" data-u="' + w.uid + '">' + esc(w.w) + "</span> ";
     seg.e = Math.max(seg.e, w.e);
   });
   while (si < S.length) { const z = S[si++]; if (seg) seg.h += '<span class="gap' + (z.on ? " on" : "") + (z.lv ? " lv" : "") + '" data-z="' + z.k + '">[…]</span> '; }
-  flush(); const top = tx.scrollTop; tx.innerHTML = html; tx.scrollTop = top; ELM = new Map(); for (const el of tx.getElementsByClassName("w")) ELM.set(+el.dataset.u, el); if (selA != null && (selA >= words.length || selB >= words.length)) selA = selB = null; paintSel();
+  flush();
+  /* same transcript as on screen: keep the page as it is (rebuilding 20,000 words froze the panel for up to a second) */
+  if (html !== render.last || !tx.firstChild || !ELM.size) { render.last = html; const top = tx.scrollTop; tx.innerHTML = html; tx.scrollTop = top; ELM = new Map(); for (const el of tx.getElementsByClassName("w")) ELM.set(+el.dataset.u, el); }
+  { const cw = words[curIdx], ce = cw && ELM.get(cw.uid); tx.querySelectorAll(".w.cur").forEach(e => { if (e !== ce) e.classList.remove("cur"); }); if (ce) ce.classList.add("cur"); } if (selA != null && (selA >= words.length || selB >= words.length)) selA = selB = null; paintSel();
   updateSaved(); if ($("find").value.trim()) search(true);
 }
 /* the cut list / length readout is recalculated right AFTER the screen shows your edit, and only once for a burst of edits */
