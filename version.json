@@ -1,5 +1,5 @@
 {
- "v": 22,
+ "v": 26,
  "files": [
   "af_find.py",
   "af_music.py",
@@ -17,6 +17,9 @@
   "js/af_dledit.js",
   "js/af_dlfix.js",
   "js/af_dlspeed.js",
+  "js/af_ease.js",
+  "js/af_ease.jsx",
+  "js/af_ease_bz.js",
   "js/af_fast.js",
   "js/af_find.js",
   "js/af_find.jsx",
