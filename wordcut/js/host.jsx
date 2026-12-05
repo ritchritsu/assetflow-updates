@@ -89,19 +89,29 @@ function wc_applyCuts(rangesJson, mode){
   // 2) delete (or disable) every piece that lies inside a cut, one pass per track.
   //    Fast path: if EVERY track that continues past the first cut has a piece inside EVERY cut, Premiere's own ripple delete
   //    keeps all tracks in sync, so each track closes its gaps natively (instant) instead of moving hundreds of clips one by one.
-  var removed = 0, rippleAll = (mode === "remove");
-  if (rippleAll) for (g=0; g<2 && rippleAll; g++) for (i=0;i<groups[g].numTracks && rippleAll;i++){
-    var trc = groups[g][i]; if (trc.isLocked && trc.isLocked()) { if (trc.clips.numItems) rippleAll = false; continue; }
+  /* 2026-12-01: decided PER TRACK. A track with a piece in every cut (or nothing after the first cut) ripples natively; only the
+     clips of the other, sparse tracks (a sound effect, a music bed) are moved one by one. Before, one sparse track made every clip
+     on every track move one by one (1,354 moves, about 80 s, on DOW4). */
+  var removed = 0, rippleAll = (mode === "remove"), dense = [[], []], anyDense = false, lockedHas = false;
+  if (rippleAll) for (g=0; g<2; g++) for (i=0;i<groups[g].numTracks;i++){
+    var trc = groups[g][i]; dense[g][i] = false; if (trc.isLocked && trc.isLocked()) { if (trc.clips.numItems) lockedHas = true; continue; }
     var later = false, hit = []; for (r=0;r<M.length;r++) hit.push(false); var sp1 = trc.clips.numItems ? wc_span(trc, lo0, hi0) : [0, 0];
     if (trc.clips.numItems && wc_idxAt(trc, M[0][0] + eps) < trc.clips.numItems) later = true;
     for (k=sp1[0];k<sp1[1];k++){ var cc = trc.clips[k], cs = cc.start.seconds, ce = cc.end.seconds;
       for (r=0;r<M.length;r++) if (cs >= M[r][0]-eps && ce <= M[r][1]+eps) hit[r] = true; }
-    if (later) for (r=0;r<M.length;r++) if (!hit[r]) { rippleAll = false; break; } }
+    var full = true; if (later) for (r=0;r<M.length;r++) if (!hit[r]) { full = false; break; }
+    dense[g][i] = full; if (full) anyDense = true; else rippleAll = false; }
+  if (lockedHas) rippleAll = false;
+  /* a sparse-track clip after the first cut that is LINKED to something would drag its partner on a rippled track: then fall back to moving everything */
+  var mixed = !rippleAll && anyDense && !lockedHas && mode === "remove";
+  if (mixed) for (g=0; g<2 && mixed; g++) for (i=0;i<groups[g].numTracks && mixed;i++){ if (dense[g][i]) continue; var tq = groups[g][i];
+    for (k=wc_idxAt(tq, M[0][0] - eps); k<tq.clips.numItems; k++){ var lk = null; try { lk = tq.clips[k].getLinkedItems(); } catch(e) {} if (lk && lk.numItems) { mixed = false; break; } } }
+  if (!rippleAll && !mixed) { dense = [[], []]; }
   for (g=0; g<2; g++) for (i=0;i<groups[g].numTracks;i++){
     var tr2 = groups[g][i]; if (tr2.isLocked && tr2.isLocked()) continue;
     if (!tr2.clips.numItems) continue; var sp2 = wc_span(tr2, lo0, hi0);
     for (k=sp2[1]-1;k>=sp2[0];k--){ var c2 = tr2.clips[k];
-      if (inside(c2.start.seconds, c2.end.seconds)) { if (mode === "disable") { try { c2.disabled = true; } catch(e) {} } else { c2.remove(rippleAll, true); } removed++; } }
+      if (inside(c2.start.seconds, c2.end.seconds)) { if (mode === "disable") { try { c2.disabled = true; } catch(e) {} } else { c2.remove(rippleAll || !!dense[g][i], true); } removed++; } }
   }
   if (rippleAll && removed) { var xf = xfade ? +wc_xfadeAt("[" + J.join(",") + "]") : 0; return syncMsg("Applied " + M.length + " cut(s) [razors " + razors + ", removed " + removed + ", ripple, xfades " + xf + ", seq " + seq.name + "]", W1); }
   if (mode === "disable") return "Disabled " + removed + " piece(s) in " + M.length + " cut(s)";
@@ -112,7 +122,7 @@ function wc_applyCuts(rangesJson, mode){
   function before(s){ var lo=0, hi=cum.length-1, best=0; while (lo<=hi){ var m=(lo+hi)>>1; if (cum[m][0] <= s + eps){ best = cum[m][1]; lo=m+1; } else hi=m-1; } return best; }
   var all = [];
   for (g=0; g<2; g++) for (i=0;i<groups[g].numTracks;i++){
-    var tr3 = groups[g][i]; if (tr3.isLocked && tr3.isLocked()) continue;
+    var tr3 = groups[g][i]; if (tr3.isLocked && tr3.isLocked()) continue; if (dense[g][i]) continue;   // already rippled natively
     for (k=0;k<tr3.clips.numItems;k++){ var c3 = tr3.clips[k], s3 = c3.start.seconds, d = before(s3); if (d > 0.0005) all.push({c:c3, s:s3, d:d}); }
   }
   all.sort(function(a,b){return a.s-b.s;});
@@ -121,7 +131,7 @@ function wc_applyCuts(rangesJson, mode){
     if (Math.abs(it.c.start.seconds - it.s) > eps) continue;   // already moved as a linked partner
     var off = new Time(); off.seconds = -it.d; it.c.move(off); moved++; }
   var xf2 = xfade ? +wc_xfadeAt("[" + J.join(",") + "]") : 0;
-  return syncMsg("Applied " + M.length + " cut(s) [razors " + razors + ", removed " + removed + ", moved " + moved + ", xfades " + xf2 + ", seq " + seq.name + "]", W1);
+  return syncMsg("Applied " + M.length + " cut(s) [razors " + razors + ", removed " + removed + ", moved " + moved + (mixed ? ", ripple+sparse" : "") + ", xfades " + xf2 + ", seq " + seq.name + "]", W1);
 }
 /* after cutting: a 2-frame Constant Power crossfade on every audio join, so cuts never click (QE; silently skipped if unsupported) */
 function wc_xfadeJoins(seq, q, M){ var n = 0, fd = 1/30; try { fd = seq.getSettings().videoFrameRate.seconds || fd; } catch(e) {}

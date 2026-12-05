@@ -182,7 +182,7 @@ window._afTools.card("aft-caps",
   '<div class="aft-t">Captions</div><div class="aft-p">From this sequence\'s WordCut transcript. <b>Animated</b>: words pop in with the spoken word highlighted (new top track). <b>Editable</b>: a normal Premiere caption track.</div>' +
   '<div class="aft-row"><span>Words per caption</span><input type="number" id="aft-cw" min="1" max="8" value="3"><label><input type="checkbox" id="aft-cup" checked> CAPITALS</label></div>' +
   '<div class="aft-row"><span>Highlight</span><input type="color" id="aft-chi" value="#ffd600"><span>Size</span><input type="number" id="aft-csz" min="20" max="300" placeholder="auto"></div><div class="aft-row"><span>Height on screen</span><input type="number" id="aft-cy" min="10" max="95" value="78"><span>% from the top</span></div>' +
-  '<div class="aft-row"><button class="aft-btn" id="aft-canim">Animated captions</button><button class="aft-btn g" id="aft-csrt">Editable captions</button></div><div class="aft-out" id="aft-cout"></div>');
+  '<div class="aft-row"><button class="aft-btn" id="aft-canim">Animated captions</button><button class="aft-btn g" id="aft-csrt">Editable captions</button></div><div class="aft-out" id="aft-capout"></div>');
 function capFile(info){ const pj = info.project; if (!pj) throw new Error("Save the project first.");
   const norm = x => String(x).toLowerCase().replace(/[^a-z0-9]+/g, ""), want = norm(info.name);   // WordCut writes "V16 (COMBINED)" as "V16_COMBINED_"
   for (const d of [path.join(path.dirname(pj), "Premiere Pro", "WordCut"), path.join(path.dirname(pj), "WordCut")]) { let L; try { L = fs.readdirSync(d); } catch (e) { continue; }
@@ -225,12 +225,12 @@ async function capPrep(){ const info = await callJ("aft_capInfo"), f = capFile(i
   const G = capGroups(words, Math.max(1, +$("aft-cw").value || 3)); if (!G.length) throw new Error("The transcript has no words.");
   const up = $("aft-cup").checked; if (up) G.forEach(g => g.words.forEach(w => w.w = w.w.toUpperCase()));
   const out = path.join(path.dirname(f), "captions"); fs.mkdirSync(out, { recursive: true }); return { info, G, out, note, base: path.join(out, String(info.name).replace(/[\\\/:*?"<>|]/g, "_") + " " + Date.now().toString(36)) }; }
-$("aft-csrt").onclick = async () => { const o = $("aft-cout"), b = $("aft-csrt"); if (b.disabled) return; b.disabled = true;
+$("aft-csrt").onclick = async () => { const o = $("aft-capout"), b = $("aft-csrt"); if (b.disabled) return; b.disabled = true;
   try { o.textContent = "Reading the transcript…"; const { G, base, note } = await capPrep(), p = base + ".srt";
     fs.writeFileSync(p, G.map((g, i) => (i + 1) + "\n" + srtT(g.s) + " --> " + srtT(g.e) + "\n" + g.words.map(w => w.w).join(" ") + "\n").join("\n"), "utf8");
     await callJ("aft_capPlace", { path: p.replace(/\\/g, "/"), kind: "srt" }); o.textContent = "✓ Added a caption track with " + G.length + " captions." + note; blog("captions srt " + G.length); }
   catch (e) { o.textContent = "⚠ " + e.message; } finally { b.disabled = false; } };
-$("aft-canim").onclick = async () => { const o = $("aft-cout"), b = $("aft-canim"); if (b.disabled) return; b.disabled = true;
+$("aft-canim").onclick = async () => { const o = $("aft-capout"), b = $("aft-canim"); if (b.disabled) return; b.disabled = true;
   try { const T = window._afTrack; if (!T || !T.ask) throw new Error("The Track page's AI engine isn't loaded.");
     if (!T.ready()) { o.textContent = "Setting up the engine (one time)…"; await T.setup((f, m) => o.textContent = m || "Setting up…"); }
     o.textContent = "Reading the transcript…"; const { info, G, base, note } = await capPrep(), hx = $("aft-chi").value, hi = [1, 3, 5].map(i => parseInt(hx.substr(i, 2), 16));

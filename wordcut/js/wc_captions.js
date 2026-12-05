@@ -90,30 +90,44 @@
     return out;
   }
 
-  /* Punchy style (how Ritch captions Enticity videos by hand): 1-3 word chunks split where the speaker pauses, grammar ignored,
-     lowercase, captions back to back. Learned from 67 hand-made captions: gaps at his breaks median 0.22 s, inside a caption 0.06 s. */
+  /* Punchy style (how Ritch captions Enticity videos by hand): 1-5 word chunks, lowercase, no punctuation, back to back.
+     Learned from 191 of his hand-made captions (Malakai intro x2, Dawn of War 4 intro): a small model scores every gap between
+     two words (pause length, the pause compared to how fast he's talking there, and what kind of words sit on each side:
+     "...the game | at the..." breaks before "a / the / at / of" after a real word even without a pause), then the best set of
+     breaks is chosen. On videos it never saw: 81 percent of his breaks reproduced (the older rules: 77). */
+  const PW = [-1.2844,0.269,0.1109,-0.3397,0.8214,0.7346,0.7157,0.5699,0.1233,0.3836,0.2237,-0.2014,-0.1624,-0.1262,-0.0109,0.1386,-0.036,0.1289,0.0215,0.1502,0.3754,-0.0184,-0.1511,-0.1104,-0.0172,-0.2958,0.2701,-0.124,-0.1046,-0.1635,0.2014,0.0092,-0.0402,0.0051,-0.0998,-0.0439,0.1147,-0.0601,0.1037];
+  const P_DET = new Set("a an the this that these those my your his her its our their some every each no any".split(" "));
+  const P_PREP = new Set("to at in on of for with from by into over up out against about through like as than".split(" "));
+  const P_CONJ = new Set("and but or so because if when which while then though although".split(" "));
+  const P_PRON = new Set("i i'm i've i'll i'd you we they he she it you're we're they're it's that's there's let's".split(" "));
+  const P_AUX = new Set("is are was were be been am do does did can could will would should have has had gonna wanna gotta".split(" "));
+  const pBare = w => String(w).toLowerCase().replace(/’/g, "'").replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, "");
+  const pFn = w => P_DET.has(w) || P_PREP.has(w) || P_CONJ.has(w) || P_PRON.has(w) || P_AUX.has(w) || /^(that|who|what|how|why|just|not|very|more|most|really|so|too|also|then|there|here)$/.test(w);
+  const pCls = w => P_DET.has(w) ? 0 : P_PREP.has(w) ? 1 : P_CONJ.has(w) ? 2 : P_PRON.has(w) ? 3 : P_AUX.has(w) ? 4 : pFn(w) ? 5 : /^\d/.test(w) ? 6 : 7;
+  function pMed(K){ const G = []; for (let k = 0; k + 1 < K.length; k++) G.push(Math.max(0, K[k + 1].s - K[k].e));
+    return K.map((_, k) => { const a = G.slice(Math.max(0, k - 15), Math.min(G.length, k + 15)).sort((x, y) => x - y); return Math.max(0.03, a.length ? a[a.length >> 1] : 0.06); }); }
+  function pBreak(K, k, M){   // probability that he puts a break after word k
+    const L = K[k], N = K[k + 1], g = Math.max(0, N.s - L.e), lw = pBare(L.w), nw = pBare(N.w), f = [];
+    f.push(1, Math.min(g, 0.8), Math.min(g, 0.8) ** 2, g < 0.05 ? 1 : 0, g > 0.12 ? 1 : 0, g > 0.25 ? 1 : 0, Math.min(g / M[k], 8) / 4, g / M[k] > 2.5 ? 1 : 0);
+    f.push(/[.!?]["')]*$/.test(L.w) ? 1 : 0, /[,;:]["')]*$/.test(L.w) ? 1 : 0);
+    const cl = pCls(lw), cn = pCls(nw); for (let c = 0; c < 8; c++) f.push(cl === c ? 1 : 0); for (let c = 0; c < 8; c++) f.push(cn === c ? 1 : 0);
+    f.push(cl === 7 && cn < 6 ? 1 : 0, cl === 7 && cn === 7 ? 1 : 0, cl < 6 && cn === 7 ? 1 : 0);
+    f.push(/^[A-Z]/.test(N.w) && /^[A-Z0-9]/.test(L.w) && k > 0 && !/[.!?,]$/.test(L.w) ? 1 : 0);
+    f.push(Math.min(3, (L.e - L.s) / (0.08 + 0.05 * (lw.length || 1))));
+    f.push(nw === "of" ? 1 : 0, lw === "of" ? 1 : 0, nw === "to" ? 1 : 0, lw === "to" ? 1 : 0, nw === "that" ? 1 : 0, nw === "and" ? 1 : 0, lw === "and" ? 1 : 0, lw === "a" || lw === "an" || lw === "the" ? 1 : 0);
+    let z = 0; for (let q = 0; q < f.length; q++) z += PW[q] * f[q]; return 1 / (1 + Math.exp(-z)); }
   function punchy(words, opt){
-    const o = Object.assign({ maxWords: 6, target: 3, pause: 0.14, slow: 1.4, slowW: 0, name: 6, inT: 0.12, inB: 4, inK: 5, brMax: 3, brK: 10, noK: 30, cjG: 0.2, cjB: 3, loneG: 0.3, loneB: 4, caps: false, lower: true, hold: 0.35, link: 1.0 }, opt || {});
-    const K = (words || []).filter(w => w && String(w.w || "").trim()).map(w => ({ w: String(w.w).trim(), s: +w.s, e: Math.max(+w.e, +w.s), c: w.c }));
+    const o = Object.assign({ maxWords: 5, caps: false, lower: true, hold: 0.35, link: 1.0 }, opt || {});
+    const maxW = Math.max(1, Math.min(8, Math.round(+o.maxWords) || 5));
+    const K = (words || []).filter(w => w && String(w.w || "").trim() && isFinite(+w.s)).map(w => ({ w: String(w.w).trim(), s: +w.s, e: Math.max(+w.e || +w.s, +w.s), c: w.c }));
     const out = [], n = K.length; if (!n) return out;
-    const gap = i => i + 1 < n ? K[i + 1].s - K[i].e : 9, hard = i => i + 1 >= n || K[i + 1].c !== K[i].c || gap(i) > 1.2;
-    const best = new Array(n + 1).fill(null); best[0] = { cost: 0, cut: -1 };
-    for (let j = 1; j <= n; j++) for (let i = Math.max(0, j - o.maxWords); i < j; i++) { if (!best[i]) continue;
-      let bad = false; for (let k = i; k < j - 1; k++) if (hard(k)) { bad = true; break; } if (bad) continue;
-      const len = j - i, g = gap(j - 1); let c = best[i].cost + 3;                     // each caption
-      c += Math.abs(len - o.target) * 0.9;                                                 // 2-3 words reads best
-      c += g >= o.pause ? -Math.min(o.brMax, (g - o.pause) * o.brK) : (o.pause - g) * o.noK;           // break where the voice breaks
-      for (let k = i; k < j - 1; k++) { const gi = gap(k); if (gi > o.inT) c += o.inB + (gi - o.inT) * o.inK; }   // never hold a caption across a pause
-      { const L = K[j - 1], ltr = bare(L.w).length || 1, dur = L.e - L.s, stretch = dur / (0.08 + 0.05 * ltr);   /* speakers stretch the last word of a phrase */
-        if (stretch > o.slow) c -= Math.min(o.slowW, (stretch - o.slow) * o.slowW * 2); }
-      if (j < n) { const A = K[j - 1].w, B = K[j].w;
-        if (/^[A-Z0-9]/.test(A) && /^[A-Z]/.test(B) && !/[.,!?]$/.test(A) && j - 1 > 0 && !/[.!?]$/.test(K[j - 2].w)) c += o.name;   /* "Iron Man", "End Times", "Every Faction": names stay together */
-        if (/^\d/.test(A) && !/[.,!?]$/.test(A)) c += o.name; }   /* "3 End Times" */
-      if (/[.!?]$/.test(K[j - 1].w)) c -= 2; if (/,$/.test(K[j - 1].w)) c -= 1;
-      if (len === 1 && /^(is|are|was|were|a|an|the|of|to|in|on|at|i|it|my)$/i.test(bare(K[i].w)) && g < o.loneG) c += o.loneB;   /* "is" / "the" alone reads like a glitch unless the voice really stops there */
-      if (/^(and|but|so|because|or|then|when|if)[,.]?$/i.test(K[j - 1].w)) c += g > o.cjG ? (len === 1 ? -o.cjB : 0) : 2;   /* "but" / "or" on its own when the speaker pauses after it */             // "and" starts the next chunk rather than ending this one
-      if (!best[j] || c < best[j].cost) best[j] = { cost: c, cut: i }; }
-    const cuts = []; for (let j = n; j > 0; j = best[j].cut) cuts.unshift([best[j].cut, j - 1]);
+    const M = pMed(K), P = []; for (let k = 0; k + 1 < n; k++) P.push(K[k + 1].c !== K[k].c || K[k + 1].s - K[k].e > 1.2 ? 1 : pBreak(K, k, M));   // a new clip or a long silence always breaks
+    const lb = P.map(p => -Math.log(Math.max(1e-9, p))), lk = P.map(p => p >= 1 ? 1e6 : -Math.log(Math.max(1e-9, 1 - p)));
+    const best = new Float64Array(n + 1).fill(Infinity), cut = new Int32Array(n + 1).fill(-1); best[0] = 0;
+    for (let j = 1; j <= n; j++) { let inside = 0;
+      for (let i = j - 1; i >= Math.max(0, j - maxW); i--) { if (i < j - 1) inside += lk[i]; if (best[i] === Infinity) continue;
+        const c = best[i] + inside + (j < n ? lb[j - 1] : 0); if (c < best[j]) { best[j] = c; cut[j] = i; } } }
+    const cuts = []; for (let j = n; j > 0; j = cut[j]) cuts.unshift([cut[j], j - 1]);
     for (const [x, y] of cuts) { let t = K.slice(x, y + 1).map(w => w.w).join(" ");
       t = t.replace(/[.,;:?]+(?=\s|$)/g, "");   /* like the hand-made ones: no punctuation but "!" */
       if (o.lower) t = t.toLowerCase(); if (o.caps) t = t.toUpperCase(); out.push({ s: K[x].s, e: K[y].e, t }); }

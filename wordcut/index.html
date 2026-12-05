@@ -53,6 +53,7 @@ select{background:#141414;color:var(--text);border:1px solid #3a3a3a;border-radi
 .txt{font-size:var(--fs,13.5px);line-height:1.62;color:var(--text)}
 .w{cursor:text;border-radius:2px}.w:hover{background:#ffffff14}
 .w.x{color:var(--red);text-decoration:line-through;text-decoration-color:var(--red);opacity:.75}
+.w.x.cs{color:#e8a33d;text-decoration-color:#e8a33d;opacity:.95}
 .w.lv,.gap.lv{display:none}
 .w.cur{background:var(--accent);color:#fff;border-radius:2px}
 .w.sel{box-shadow:inset 0 -2px 0 #ffd24a;background:#ffd24a33}
@@ -247,7 +248,20 @@ function restore(){
     words = (d.words || []).map(w => { delete w.lv; return w; }); clips = d.clips || []; env = d.env || []; sils = d.sils || []; pool = d.pool || []; envM = d.envM || [];
     if ((d.v || 0) >= 5) { const c0 = ctx; fs.readFile(f + ".env", "utf8", (e, txt) => { if (e || ctx !== c0) return; try { const q = JSON.parse(txt); env = q.env || []; envM = q.envM || []; envSaved.set(envM.length ? envM : env, f); lastSig = ""; if (mode === "seq") hardSync(); else render(); } catch (x) {} }); } undoS = d.undo || []; redoS = d.redo || []; if (!$("ffill").checked) { words = words.filter(w => !w.f); pool = pool.filter(w => !w.f); } if (d.track != null) $("track").value = d.track;
     st("Transcript restored (" + new Date(d.saved).toLocaleString() + ")"); if ((d.v || 0) < 4 && d.shifted) st("Old transcript format — re-transcribe if text looks out of sync"); } catch (e) { st("Saved transcript unreadable"); }
-  lastSig = ""; render(); if (words.length && mode === "seq") hardSync(); }
+  applyClaude(f); lastSig = ""; render(); if (words.length && mode === "seq") hardSync(); }
+/* Claude's suggested cuts. Claude writes <this sequence's save>.claude.json next to the save: {"cuts":[{"p":file,"m":start,"me":end,"why":reason}]}
+   in SOURCE seconds (so they hold whatever the sequence looks like). When the sequence opens they become ordinary strikes, shown in
+   orange (hover = Claude's reason). Click a word to keep it, Ctrl+Z takes them all back, then Apply cuts as usual. The file is renamed
+   .claude-applied.json so it is used once. (2026-12-01) */
+function applyClaude(f){ if (!f || !words.length) return; const g = f.replace(/\.json$/, ".claude.json"); let S;
+  try { if (!fs.existsSync(g)) return; S = JSON.parse(fs.readFileSync(g, "utf8")); } catch (e) { st("Claude's suggestion file could not be read"); return; }
+  const C = (S.cuts || []).filter(c => isFinite(c.m) && isFinite(c.me) && c.me > c.m).sort((a, b) => a.m - b.m); if (!C.length) return;
+  const np = p => String(p || "").replace(/\//g, "\\").toLowerCase(); let n = 0, k = 0;
+  mark();
+  for (const w of words) { if (w.f || w.m == null || w.x) continue; const mid = (w.m + w.me) / 2;
+    const c = C.find(c => mid >= c.m && mid <= c.me && (!c.p || np(c.p) === np(w.p))); if (c) { w.x = true; w.cs = String(c.why || "suggested cut"); n++; } }
+  try { fs.renameSync(g, g.replace(/\.claude\.json$/, ".claude-applied.json")); } catch (e) {}
+  if (n) save(); setTimeout(() => st(n ? "Claude suggested " + n + " word(s) to cut, in orange (hover for why). Click a word to keep it, Ctrl+Z takes them all back, then Apply cuts." : "Claude's suggestions matched no words in this sequence"), 500); }
 
 /* ---------- tracks / sequence switching ---------- */
 function loadTracksSilent(r){ const sel = $("track"), v = sel.value; sel.innerHTML = "";
@@ -495,7 +509,7 @@ function render(){
     while (si < S.length && S[si].s <= w.s) { const z = S[si++]; chips += '<span class="gap' + (z.on ? " on" : "") + (z.lv ? " lv" : "") + '" data-z="' + z.k + '" title="Pause ' + (z.e - z.s).toFixed(1) + 's — click to cut">[…]</span> '; }
     const newSeg = !seg || w.c !== p.c || w.s - p.e >= brk || (w.s - seg.s > 40 && /[.?!]$/.test(p.w)) || w.s - seg.s > 75;
     if (newSeg) { if (seg) seg.h += chips, chips = ""; flush(); seg = { s: w.s, e: w.e, name: (clips[w.c] || {}).name || "Clip", first: !p || w.c !== p.c, h: chips }; chips = ""; }
-    seg.h += chips + '<span class="w' + (w.f ? " f" : "") + (w.fix ? " fix" : "") + (w.rv ? " rv" : "") + (w.x ? " x" : "") + (w.lv ? " lv" : "") + '" data-u="' + w.uid + '">' + esc(w.w) + "</span> ";
+    seg.h += chips + '<span class="w' + (w.f ? " f" : "") + (w.fix ? " fix" : "") + (w.rv ? " rv" : "") + (w.x ? " x" : "") + (w.x && w.cs ? " cs" : "") + (w.lv ? " lv" : "") + '"' + (w.x && w.cs ? ' title="Claude: ' + esc(w.cs) + '"' : "") + ' data-u="' + w.uid + '">' + esc(w.w) + "</span> ";
     seg.e = Math.max(seg.e, w.e);
   });
   while (si < S.length) { const z = S[si++]; if (seg) seg.h += '<span class="gap' + (z.on ? " on" : "") + (z.lv ? " lv" : "") + '" data-z="' + z.k + '">[…]</span> '; }
@@ -1257,6 +1271,21 @@ function transformXml(xmlText, R, newName, order){ XJ = new Set(); EXP = [];   /
   /* blank effects (left behind by crossfades) make Premiere show a translation report on import, which freezes a scripted import: drop them */
   Array.from(doc.getElementsByTagName("filter")).forEach(f => { const ef = kid(f, "effect"), id = ef && kid(ef, "effectid"), nm = ef && kid(ef, "name");
     if (!ef || ((!id || !id.textContent.trim()) && (!nm || !nm.textContent.trim()))) f.parentNode.removeChild(f); });
+  /* Premiere re-imports a clip's "Gain" filter (written by its own XML export) as a SECOND Volume effect at level 0: the clip is
+     there but silent (DOW4 game lanes, 2026-12-01, seen inside Premiere through the Claude bridge). Fold the gain into the clip's
+     Audio Levels (linear, 1 = 0 dB; keyframes too) and drop the Gain filter, so the clip keeps exactly the same loudness. */
+  Array.from(doc.getElementsByTagName("clipitem")).forEach(c => {
+    const F = Array.from(c.children).filter(x => x.tagName === "filter"), fx = f => Array.from(f.children).find(x => x.tagName === "effect"),
+      tag = (e, t) => { const n = e && Array.from(e.children).find(x => x.tagName === t); return n ? n.textContent : ""; };
+    const G = F.filter(f => tag(fx(f), "name") === "Gain"); if (!G.length) return;
+    let db = 0; G.forEach(f => { const v = f.getElementsByTagName("value")[0]; db += v ? parseFloat(v.textContent) || 0 : 0; });
+    const k = Math.pow(10, db / 20); let L = F.find(f => tag(fx(f), "effectid") === "audiolevels");
+    if (!L) { L = doc.createElement("filter"); const e = doc.createElement("effect"); L.appendChild(e);
+      [["name", "Audio Levels"], ["effectid", "audiolevels"], ["effectcategory", "audiolevels"], ["effecttype", "audiolevels"], ["mediatype", "audio"]].forEach(([t, v]) => { const x = doc.createElement(t); x.textContent = v; e.appendChild(x); });
+      const p = doc.createElement("parameter"); [["parameterid", "level"], ["name", "Level"], ["valuemin", "0"], ["valuemax", "3.98109"], ["value", "1"]].forEach(([t, v]) => { const x = doc.createElement(t); x.textContent = v; p.appendChild(x); }); e.appendChild(p);
+      c.insertBefore(L, G[0]); }
+    Array.from(L.getElementsByTagName("value")).forEach(v => { const x = parseFloat(v.textContent); if (isFinite(x)) v.textContent = String(+(x * k).toFixed(6)); });
+    G.forEach(f => c.removeChild(f)); });
   const defs = {}; Array.from(doc.getElementsByTagName("file")).forEach(f => { const id = f.getAttribute("id"); if (id && f.children.length && !defs[id]) defs[id] = f.cloneNode(true); });
   const tracks = []; ["video", "audio"].forEach(kind => { const k = kid(media, kind); if (k) kids(k, "track").forEach((t, ti) => tracks.push({ kind, ti, el: t })); });
   const map = {}, newItems = []; let nid = 0, maxEnd = 0;
@@ -1295,7 +1324,12 @@ function transformXml(xmlText, R, newName, order){ XJ = new Set(); EXP = [];   /
   ["video", "audio"].forEach(kd => { let n = 0; newItems.forEach(N => { if (N.T.kind === kd) { N.out.forEach(it => { it.ti = n; }); n++; } }); });
   const aud = newItems.filter(N => N.T.kind === "audio"), st = it => { const q = kid(it.n, "sourcetrack"), t = q && kid(q, "trackindex"); return t ? +t.textContent : NaN; };
   let pairNo = 0;
+  /* only lanes of a file WITH video (camera / screen recording) are merged. An audio-only file (the game or beep stream copied out of a
+     multi-stream mp4, DOW4 2026-12-01) made into a Stereo lane came back from Premiere's import with an extra "Audio Levels 0" on every
+     clip: the game was there but silent. Those lanes are left exactly as Premiere exported them. */
+  const hasVid = it => { const f = kid(it.n, "file"), d = f && defs[f.getAttribute("id")]; return !!(d && d.getElementsByTagName("video").length); };
   for (let q = 0; q + 1 < aud.length; q++) { const A = aud[q], B = aud[q + 1]; if (A.pair || B.pair || A.out.length !== B.out.length || !A.out.length) continue;
+    if (!hasVid(A.out[0]) || !hasVid(B.out[0])) continue;
     const s1 = st(A.out[0]), s2 = st(B.out[0]); if (!(s1 % 2 === 1 && s2 === s1 + 1)) continue;
     if (!A.out.every((it, i) => it.s === B.out[i].s && it.e === B.out[i].e && st(it) === s1 && st(B.out[i]) === s2)) continue;
     pairNo++; A.pair = B.pair = pairNo;

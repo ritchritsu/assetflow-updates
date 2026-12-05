@@ -111,7 +111,7 @@ function afv_map(tr){ var M = {}, cl = tr.clips, n = cl.numItems; for (var k = 0
 function afv_find(tr, s){ var cl = tr.clips, lo = 0, hi = cl.numItems - 1, fr = 0.02;
   while (lo <= hi) { var m = (lo + hi) >> 1, c = cl[m], t = c.start.seconds; if (Math.abs(t - s) < fr) return c; if (t < s) lo = m + 1; else hi = m - 1; }
   return null; }
-var AFV_CACHE = null;
+var AFV_CACHE = null, AFV_IP = [];
 function afv_placeLinked(js){
   var J = eval("(" + js + ")"), seq = afv_seq(); if (!seq) return afv_json({ error: "Open a sequence in Premiere first." });
   var PI = [], TR = [], k, q;
@@ -126,12 +126,17 @@ function afv_placeLinked(js){
     AFV_CACHE = { run: J.run, V: V, A: {}, pi: {} }; }
   if (AFV_CACHE) for (k = 0; k < PI.length; k++) AFV_CACHE.pi[String(J.paths[k]).replace(/\\/g, "/").toLowerCase()] = PI[k];
   if (canLink) { var S0 = seq.getSelection(); for (q = 0; q < S0.length; q++) S0[q].setSelected(false, false); }
-  var done = 0, failed = 0, linked = 0, err = "", lastIn = [], lastOut = [];
+  var done = 0, failed = 0, linked = 0, err = "", lastIn = [], lastOut = [], fixN = 0, offN = 0, dMax = 0;
   for (var i = 0; i < J.clips.length; i++) { var x = J.clips[i], ok = true;
     for (k = 0; k < PI.length; k++) {
-      try { if (lastIn[k] !== x["in"]) { PI[k].setInPoint(afv_time(x["in"]).ticks, 4); lastIn[k] = x["in"]; }
-        if (lastOut[k] !== x.out) { PI[k].setOutPoint(afv_time(x.out).ticks, 4); lastOut[k] = x.out; }
-        TR[k].overwriteClip(PI[k], afv_time(x.s).ticks); }
+      try { if (lastIn[k] !== x["in"]) { PI[k].setInPoint(afv_time(x["in"]).ticks, 4); lastIn[k] = x["in"];
+            AFV_IP[k] = x["in"]; try { AFV_IP[k] = PI[k].getInPoint(4).seconds; } catch (e4) {} }   /* where Premiere really put it */
+        var o = (x.e > x.s) ? AFV_IP[k] + (x.e - x.s) : x.out;   /* out = real in + the clip's length: no rounding gap */
+        if (lastOut[k] !== o) { PI[k].setOutPoint(afv_time(o).ticks, 4); lastOut[k] = o; }
+        TR[k].overwriteClip(PI[k], afv_time(x.s).ticks);
+        if (x.e > x.s) { var pc = afv_find(TR[k], x.s);   /* still not ending where the clip above ends? fix that one */
+          if (pc && Math.abs(pc.end.seconds - x.e) > 0.004) { dMax = Math.max(dMax, Math.abs(pc.end.seconds - x.e)); try { pc.end = afv_time(x.e); } catch (e3) {}
+            if (Math.abs(pc.end.seconds - x.e) > 0.004) offN++; else fixN++; } } }
       catch (e) { ok = false; err = String(e); } }
     if (ok) done++; else { failed++; continue; }
     if (!canLink) continue;
@@ -142,7 +147,7 @@ function afv_placeLinked(js){
       if (L.length > TR.length) { for (q = 0; q < L.length; q++) L[q].setSelected(true, false);
         seq.linkSelection(); for (q = 0; q < L.length; q++) L[q].setSelected(false, false); linked++; } } catch (e2) {} }
   for (k = 0; k < PI.length; k++) { try { PI[k].clearInPoint(); PI[k].clearOutPoint(); } catch (e) {} }
-  return afv_json({ done: done, failed: failed, linked: linked, err: err, canLink: canLink });
+  return afv_json({ done: done, failed: failed, linked: linked, err: err, canLink: canLink, fixed: fixN, off: offN, dmax: dMax });
 }
 /* link every video clip with the audio clips that start (and end) at the same spot: one link group per clip */
 function afv_linkAll(){

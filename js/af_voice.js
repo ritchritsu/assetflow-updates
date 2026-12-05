@@ -115,6 +115,7 @@ function findFile(dir, name){ try { for (const n of fs.readdirSync(dir)) { const
 
 /* ---------- the job ---------- */
 const crypto = require("crypto");
+const MTAG = "m7";   /* bump when the main-voice step changes: results are re-made from the saved plain separation (no AI re-run) */
 const key = (...a) => crypto.createHash("md5").update(a.join("|")).digest("hex").slice(0, 10);
 function outDir(src){ const d = path.join(path.dirname(src), "AssetFlow Voice"); try { fs.mkdirSync(d, { recursive: true }); fs.accessSync(d, fs.constants.W_OK); return d; } catch (e) { const w = path.join(HOME, "stems"); fs.mkdirSync(w, { recursive: true }); return w; } }
 function planJob(S, pick, clean, mode){ mode = mode || "voice";
@@ -125,18 +126,22 @@ function planJob(S, pick, clean, mode){ mode = mode || "voice";
   const items = [];
   by.forEach((L, k) => { const [file, sn] = k.split("\u0001"); L.sort((x, y) => x.in - y.in); const G = [];
     L.forEach(c => { const g = G[G.length - 1]; if (g && c.in - g.b < 20) { g.b = Math.max(g.b, c.out); g.clips.push(c); } else G.push({ a: c.in, b: c.out, clips: [c] }); });
-    G.forEach(g => { const a = Math.max(0, g.a - 0.25), b = g.b + 0.25, kk = key(file, sn, a.toFixed(2), b.toFixed(2), mode === "nomusic" ? "nm1" : clean ? "c2" : "r2"), d = outDir(file), base = path.basename(file).replace(/\.[^.]+$/, "").slice(0, 60);
-      items.push({ key: kk, file, stream: +sn, a, b, clips: g.clips,
-        out_voice: path.join(d, base + " - voice" + (clean ? " (clean)" : "") + " [" + kk + "].wav"), out_rest: path.join(d, base + (mode === "nomusic" ? " - no music [" : " - no voice [") + kk + "].wav"), raw_voice: path.join(P.work, "raw_" + kk + ".wav") }); }); });
+    G.forEach(g => { const a = Math.max(0, g.a - 0.25), b = g.b + 0.25, tagB = mode === "nomusic" ? "nm1" : (clean ? "c2" : "r2"), mOn = mode === "voice" && mainOn(),
+        K = t => key(file, sn, a.toFixed(2), b.toFixed(2), t), kk = K(tagB + (mOn ? MTAG : "")), d = outDir(file), base = path.basename(file).replace(/\.[^.]+$/, "").slice(0, 60),
+        V = k => path.join(d, base + " - voice" + (clean ? " (clean)" : "") + " [" + k + "].wav"), R = k => path.join(d, base + (mode === "nomusic" ? " - no music [" : " - no voice [") + k + "].wav");
+      items.push(Object.assign({ key: kk, file, stream: +sn, a, b, clips: g.clips, out_voice: V(kk), out_rest: R(kk), raw_voice: path.join(P.work, "raw_" + kk + ".wav") },
+        mOn ? { base_voice: V(K(tagB)), base_rest: R(K(tagB)), prev_voice: V(K(tagB + "m4")), prev_rest: R(K(tagB + "m4")) } : {})); }); });
   return { items, clips, skipped }; }
 /* ONE file as long as the sequence: every chosen clip at its place, silence between */
 function planTimeline(J, mode, clean){
   const C = J.clips.slice().sort((x, y) => x.s - y.s), total = C.reduce((m, c) => Math.max(m, c.s + (c.out - c.in)), 0);
   const sig = C.map(c => [c.path, Math.max(0, (c.st || 1) - 1), c.s.toFixed(3), c.in.toFixed(3), c.out.toFixed(3)].join(",")).join(";");
-  const kk = key(sig, mode === "nomusic" ? "nm1" : clean ? "c2" : "r2", "tl"), d = outDir(C[0].path), nm = mode === "nomusic" ? "no music" : "no voice";
+  const tagB = mode === "nomusic" ? "nm1" : (clean ? "c2" : "r2"), mOn = mode === "voice" && mainOn(), K = t => key(sig, t, "tl"), kk = K(tagB + (mOn ? MTAG : "")), d = outDir(C[0].path), nm = mode === "nomusic" ? "no music" : "no voice";
+  const V = k => path.join(d, "Whole sequence - voice" + (clean ? " (clean)" : "") + " [" + k + "].wav"), R = k => path.join(d, "Whole sequence - " + nm + " [" + k + "].wav");
   const tl = { key: kk, total, clips: C.map(c => ({ file: c.path, stream: Math.max(0, (c.st || 1) - 1), in: c.in, out: c.out, s: c.s })) };
   const item = { key: kk, file: "", stream: 0, a: 0, b: total, clips: [{ s: 0, in: 0, out: total }],
-    out_voice: path.join(d, "Whole sequence - voice" + (clean ? " (clean)" : "") + " [" + kk + "].wav"), out_rest: path.join(d, "Whole sequence - " + nm + " [" + kk + "].wav"), raw_voice: path.join(P.work, "raw_" + kk + ".wav") };
+    out_voice: V(kk), out_rest: R(kk), raw_voice: path.join(P.work, "raw_" + kk + ".wav") };
+  if (mOn) Object.assign(item, { base_voice: V(K(tagB)), base_rest: R(K(tagB)), prev_voice: V(K(tagB + "m4")), prev_rest: R(K(tagB + "m4")) });
   return { tl, items: [item], total }; }
 
 /* ---------- UI ---------- */
@@ -164,7 +169,7 @@ const Pn = el("div", null,
   '<div class="afv-row" id="afv-trow"><span>Track</span><select id="afv-track"></select></div><div class="afv-cap" id="afv-what"></div></div>' +
   '<div class="afv-card"><div class="afv-step"><b>3</b>How to add it</div><div class="afv-seg" id="afv-out"><button data-v="clips">Linked to clips</button><button data-v="one">One long file</button></div><div class="afv-cap" id="afv-outcap"></div></div>' +
   '<div class="afv-card"><div class="afv-step"><b>4</b>Extras</div><div class="afv-tog" id="afv-cleanT"><button class="afv-sw" id="afv-clean"></button><div><span>Clean up the voice</span><i>Removes background noise, fans and hum from the voice. Adds about a third more time.</i></div></div>' +
-  '<div class="afv-tog" id="afv-mainT"><button class="afv-sw" id="afv-main"></button><div><span>Only the main voice</span><i>Learns whose voice it is (whoever talks the most) and moves in-game character voices (goblins, announcers, NPCs) to the game track, so they follow the game volume.</i></div></div>' +
+  '<div class="afv-tog" id="afv-soloT"><button class="afv-sw" id="afv-solo"></button><div><span>Only the main voice</span><i>Learns whose voice it is (whoever talks the most) and moves in-game character voices (goblins, announcers, NPCs) to the game track, so they follow the game volume.</i></div></div>' +
   '<div class="afv-tog" id="afv-muteT" style="margin-top:10px"><button class="afv-sw" id="afv-mute"></button><div><span>Mute the original track</span><i>So you hear only the new voice + everything-else tracks.</i></div></div></div>' +
   '<div><button class="afv-go" id="afv-go">Remove music</button><div class="afv-under"><span id="afv-sub"></span><button class="afv-link" id="afv-stop" style="display:none">Stop</button></div></div>' +
   '<div class="afv-res" id="afv-res"></div>' +
@@ -179,7 +184,7 @@ $("afv-linkall").onclick = async () => { const b = $("afv-linkall"); if (b.disab
   finally { b.disabled = false; b.textContent = "Link all clips in this sequence"; } };
 const prog = (b, f) => b.style.setProperty("--p", f == null ? "0%" : Math.round(Math.max(0, Math.min(1, f)) * 100) + "%");
 const sw = (id, key, def) => { const b = $(id); let on = LS.get(key, def ? "1" : "0") === "1"; b.classList.toggle("on", on); b.parentNode.onclick = () => { on = !on; LS.set(key, on ? "1" : "0"); b.classList.toggle("on", on); }; return () => on; };
-const mainOn = sw("afv-main", "afv_main", true), cleanOn = sw("afv-clean", "afv_clean2", false), muteOn = sw("afv-mute", "afv_mute", true);
+const mainOn = sw("afv-solo", "afv_main", true), cleanOn = sw("afv-clean", "afv_clean2", false), muteOn = sw("afv-mute", "afv_mute", true);
 let scope = LS.get("afv_scope", "track"), mode = LS.get("afv_mode2", "nomusic"), outM = LS.get("afv_out", "clips"), info = null, busy = false, stop = false, undo = null;
 const goLabel = () => mode === "nomusic" ? "Remove music" : "Isolate voice";
 function drawOpts(){
@@ -187,7 +192,7 @@ function drawOpts(){
   $("afv-out").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === outM));
   $("afv-modecap").innerHTML = mode === "nomusic" ? "Keeps his voice and the game sounds exactly as they are and takes out only the music, so you can add new music. Result: one new track." : "Voice on one new track, everything else (game sounds + music) on another, so you can level or enhance the voice on its own.";
   $("afv-outcap").innerHTML = outM === "one" ? "<b>Fastest.</b> One clip that runs the whole sequence, on its own track. Use it when you won't reorder or trim clips any more." : "Each piece sits under its clip and is <b>linked</b> to it, so it moves when you move or reorder clips.";
-  $("afv-cleanT").style.display = $("afv-mainT").style.display = mode === "voice" ? "" : "none"; if (!busy) $("afv-go").textContent = goLabel(); }
+  $("afv-cleanT").style.display = $("afv-soloT").style.display = mode === "voice" ? "" : "none"; if (!busy) $("afv-go").textContent = goLabel(); }
 $("afv-mode").querySelectorAll("button").forEach(b => b.onclick = () => { mode = b.dataset.v; LS.set("afv_mode2", mode); drawOpts(); });
 $("afv-out").querySelectorAll("button").forEach(b => b.onclick = () => { outM = b.dataset.v; LS.set("afv_out", outM); drawOpts(); }); drawOpts();
 function drawScope(){ $("afv-scope").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === scope)); $("afv-trow").style.display = scope === "track" ? "" : "none"; what(); }
@@ -222,14 +227,14 @@ $("afv-go").onclick = async () => { if (busy) return; busy = true; stop = false;
     const M = mode, one = outM === "one", clean = M === "voice" && cleanOn(), J = planJob(S, pick, clean, M); if (!J.clips.length) throw new Error("Nothing to process" + (J.skipped.speed ? " (clips with changed speed can't be done yet)" : "") + ".");
     const T = one ? planTimeline(J, M, clean) : null; if (T) J.items = T.items;
     const job = { ffmpeg: ffmpeg(), models: P.models, work: P.work, mode: M, clean, main_only: M === "voice" && mainOn(), overlap: 2, batch: 4, msst: P.msst, dnr_config: P.dnrCfg, dnr_weights: P.dnrW, timeline: T ? T.tl : null,
-      items: J.items.map(it => ({ key: it.key, file: it.file, stream: it.stream, a: it.a, b: it.b, out_voice: it.out_voice, out_rest: it.out_rest, raw_voice: it.raw_voice })) };
+      items: J.items.map(it => ({ key: it.key, file: it.file, stream: it.stream, a: it.a, b: it.b, out_voice: it.out_voice, out_rest: it.out_rest, raw_voice: it.raw_voice, base_voice: it.base_voice, base_rest: it.base_rest, prev_voice: it.prev_voice, prev_rest: it.prev_rest })) };
     const jf = path.join(P.work, "job_" + Date.now() + ".json"); fs.mkdirSync(P.work, { recursive: true }); fs.writeFileSync(jf, JSON.stringify(job));
     const mins = J.items.reduce((s, it) => s + (it.b - it.a), 0) / 60; blog("job " + M + (one ? " one-file" : " linked") + ", " + J.items.length + " stretches, " + mins.toFixed(1) + " min of audio, clean=" + clean);
     say("Starting the AI…"); sub(mins.toFixed(mins < 10 ? 1 : 0) + " min of audio to process");
     let err = "", tail = [], doneN = 0;
     const code = await runProc(P.py, ["-u", path.join(extDir(), "af_voice.py"), jf], l => {
       let m; try { m = JSON.parse(l); } catch (e) { tail.push(l); if (tail.length > 8) tail.shift(); return; }
-      if (m.ev === "stage") { say(m.msg.length > 40 ? m.msg.slice(0, 40) + "…" : m.msg); sub(m.msg); }
+      if (m.ev === "stage") { say(m.msg.length > 40 ? m.msg.slice(0, 40) + "…" : m.msg); sub(m.msg); if (/^(Main voice|Other voices|No single|Couldn|Too little|Second check|Safety check|\(second|\(safety)/.test(m.msg)) blog(m.msg); }
       else if (m.ev === "prog") { prog(go, m.f); const el_ = (Date.now() - t0) / 1000, eta = m.f > 0.03 ? el_ / m.f - el_ : 0; say((m.what === "render" ? "Gathering the audio… " : M === "nomusic" ? "Removing music… " : "Isolating… ") + Math.round(m.f * 100) + "%"); sub(eta ? "About " + (eta < 90 ? Math.round(eta) + " s" : Math.round(eta / 60) + " min") + " left" : "Working…"); }
       else if (m.ev === "item") doneN++;
       else if (m.ev === "error") { err = m.msg; blog("worker error: " + m.msg + " | " + (m.tb || "").replace(/\s+/g, " ").slice(-400)); } }, Object.assign({}, process.env, { PYTHONUTF8: "1", PYTHONIOENCODING: "utf-8" }));
@@ -241,16 +246,18 @@ $("afv-go").onclick = async () => { if (busy) return; busy = true; stop = false;
     say("Adding to your timeline…"); prog(go, 1);
     const files = it => M === "nomusic" ? [it.out_rest] : [it.out_voice, it.out_rest], nT = M === "nomusic" ? 1 : 2;
     await callJ("afv_import", { paths: [].concat(...J.items.map(files)) });
-    const tr = (await callJ("afv_emptyTracks", nT)).tracks, placed = tr.map(t => ({ track: t, starts: [] })); let bad = 0, perr = "", linked = 0, placedN = 0; const runId = String(Date.now());
-    for (const it of J.items) { const C = it.clips.map(c => ({ s: c.s, in: c.in - it.a, out: c.out - it.a, src: c.ti == null ? -1 : c.ti }));
+    const tr = (await callJ("afv_emptyTracks", nT)).tracks, placed = tr.map(t => ({ track: t, starts: [] })); let bad = 0, perr = "", linked = 0, placedN = 0, fixedN = 0, offN = 0, dMaxN = 0; const runId = String(Date.now());
+    for (const it of J.items) { const C = it.clips.map(c => ({ s: c.s, e: c.e, in: c.in - it.a, out: c.out - it.a, src: c.ti == null ? -1 : c.ti }));
       for (let i = 0; i < C.length; i += 60) { const r = await callJ("afv_placeLinked", { paths: files(it), tracks: tr, link: !one, src: -1, run: runId, clips: C.slice(i, i + 60) });
-        bad += r.failed; linked += r.linked || 0; perr = perr || r.err;
+        bad += r.failed; linked += r.linked || 0; perr = perr || r.err; fixedN += r.fixed || 0; offN += r.off || 0; dMaxN = Math.max(dMaxN, r.dmax || 0);
         prog(go, 1); placedN += Math.min(60, C.length - i); say("Adding to your timeline… " + placedN + " / " + J.clips.length + " clips"); }
       C.forEach(c => placed.forEach(p => p.starts.push(c.s))); }
     const srcs = [...new Set(J.clips.map(c => c.ti))]; let muted = [];
     if (muteOn()) for (const t of srcs) { if (await call("afv_mute", { track: t, on: 1 }) === "1") muted.push(t); }
-    undo = { placed, muted }; blog("placed on A" + (tr[0] + 1) + (tr[1] != null ? "/A" + (tr[1] + 1) : "") + ", failed " + bad + (perr ? " (" + perr + ")" : "") + ", took " + Math.round((Date.now() - t0) / 1000) + "s");
-    const w = []; if (J.skipped.speed) w.push(J.skipped.speed + " clip" + (J.skipped.speed > 1 ? "s" : "") + " with changed speed were skipped.");
+    undo = { placed, muted }; blog("placed on A" + (tr[0] + 1) + (tr[1] != null ? "/A" + (tr[1] + 1) : "") + ", ends fixed " + fixedN + " (max " + Math.round(dMaxN * 1000) + " ms), still off " + offN + ", skipped " + JSON.stringify(J.skipped) + ", failed " + bad + (perr ? " (" + perr + ")" : "") + ", took " + Math.round((Date.now() - t0) / 1000) + "s");
+    const w = []; if (J.skipped.nofile) w.push(J.skipped.nofile + " clip" + (J.skipped.nofile > 1 ? "s were" : " was") + " skipped (disabled, offline or nested), so there's a gap under " + (J.skipped.nofile > 1 ? "them" : "it") + ".");
+    if (offN) w.push(offN + " piece" + (offN > 1 ? "s end" : " ends") + " a little early (the audio file is shorter there).");
+    if (J.skipped.speed) w.push(J.skipped.speed + " clip" + (J.skipped.speed > 1 ? "s" : "") + " with changed speed were skipped.");
     if (bad) w.push(bad + " piece" + (bad > 1 ? "s" : "") + " couldn't be placed" + (perr ? " (" + esc(perr.slice(0, 80)) + ")" : "") + ".");
     if (!one && J.clips.length && linked < J.clips.length - bad) w.push((J.clips.length - bad - linked) + " piece" + (J.clips.length - bad - linked > 1 ? "s aren't" : " isn't") + " linked (no video clip starts at the same spot). They're still in sync.");
     if (one) w.push("Clip volume changes on the original track aren't copied into the long file; set the level on the new clip.");

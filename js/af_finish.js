@@ -402,6 +402,8 @@ function roomPlan(S0, ti, o, SPC, spKey, edgeDecision){
     for (const q of L) { const v = R[q]; if (Math.abs((c.spd || 1) - (v.spd || 1)) > 0.002 || Math.abs(offOf(c, c.s, c.in) - offOf(v, v.s, v.in)) > tol) continue;
       const ov = Math.min(c.e, v.e) - Math.max(c.s, v.s); if (ov > bo + 1e-6) { bo = ov; best = q; } } return bo > fr ? best : -1; };
   const Ridx = new Map(); R.forEach((c, i) => Ridx.set(c, i));
+  const twinOf = c => { const k = kAt(c.s + hf); if (k < 0) return -1; const v = R[k];
+    return Math.abs(c.s - v.s) < tol && Math.abs(c.e - v.e) < tol && Math.abs((c.spd || 1) - (v.spd || 1)) < 0.002 ? k : -1; };
   [["V", S.v], ["A", S.a]].forEach(([kind, T]) => T.forEach((tr, t) => { const L = out[kind][t];
     tr.clips.forEach(c => { const sp = c.spd || 1, dur = c.dur || 0;
       if (kind === "A" && t === ti && Ridx.has(c)) { const i = Ridx.get(c); L.push({ c, s: NS[i], e: NE[i], in: NI[i], out: NO[i], j: i, voice: true }); return; }
@@ -410,6 +412,12 @@ function roomPlan(S0, ti, o, SPC, spKey, edgeDecision){
         const s2 = Math.abs(c.s - v.s) < tol ? NS[j] : snapT(M(c.s, "s")), e2 = Math.abs(c.e - v.e) < tol ? NE[j] : snapT(M(c.e, "e"));
         if (c.s < v.s - tol || c.e > v.e + tol) { const others = (byPath.get(c.path) || []).filter(q => q !== j && Math.min(c.e, R[q].e) - Math.max(c.s, R[q].s) > fr); if (others.length) st.unsynced++; }
         L.push({ c, s: s2, e: Math.max(s2 + fr, e2), in: off2 + s2 * sp, out: off2 + Math.max(s2 + fr, e2) * sp, j }); return; }
+      /* a parallel lane cut exactly like a voice clip (same start and end), from another file: the game / desktop or beep-marker
+         stream of the same recording, copied out of the mp4 because Premiere's XML import only reaches its first audio stream
+         (DOW4, 2026-12-01). It gets exactly the voice clip's new edges and the same head/tail change, so it stays in sync and is
+         never trimmed away. */
+      const q = c.path ? twinOf(c) : -1;
+      if (q >= 0) { const ni = c.in - H[q] * sp; L.push({ c, s: NS[q], e: NE[q], in: ni, out: ni + (NE[q] - NS[q]) * sp, j: q, twin: true }); st.twins = (st.twins || 0) + 1; return; }
       const s2 = snapT(M(c.s, "s")); let e2 = s2 + (c.e - c.s);                 // anything else (b-roll, music, titles) moves as it is
       const eOnCut = n && R.some((v, i) => Math.abs(c.e - v.e) < hf || Math.abs(c.e - v.s) < hf);
       if (eOnCut) e2 = snapT(M(c.e, "e"));
@@ -437,6 +445,21 @@ function roomPlan(S0, ti, o, SPC, spKey, edgeDecision){
    (no clicks, never long enough to play part of a word), "none" = no audio fades. Video dissolves are kept, centred on their cut. */
 function roomXml(txt, S, plan, o, DOMParserC, XMLSerializerC){
   const doc = new DOMParserC().parseFromString(txt, "text/xml"), seq = doc.querySelector("sequence"), fps = S.fps || 30, fr = 1 / fps, TPS = 254016000000;
+  /* Premiere re-imports a clip's "Gain" filter (written by its own XML export) as a SECOND Volume effect at level 0: the clip is
+     there but silent (DOW4 game lanes, 2026-12-01, seen inside Premiere through the Claude bridge). Fold the gain into the clip's
+     Audio Levels (linear, 1 = 0 dB; keyframes too) and drop the Gain filter, so the clip keeps exactly the same loudness. */
+  Array.from(doc.getElementsByTagName("clipitem")).forEach(c => {
+    const F = Array.from(c.children).filter(x => x.tagName === "filter"), fx = f => Array.from(f.children).find(x => x.tagName === "effect"),
+      tag = (e, t) => { const n = e && Array.from(e.children).find(x => x.tagName === t); return n ? n.textContent : ""; };
+    const G = F.filter(f => tag(fx(f), "name") === "Gain"); if (!G.length) return;
+    let db = 0; G.forEach(f => { const v = f.getElementsByTagName("value")[0]; db += v ? parseFloat(v.textContent) || 0 : 0; });
+    const k = Math.pow(10, db / 20); let L = F.find(f => tag(fx(f), "effectid") === "audiolevels");
+    if (!L) { L = doc.createElement("filter"); const e = doc.createElement("effect"); L.appendChild(e);
+      [["name", "Audio Levels"], ["effectid", "audiolevels"], ["effectcategory", "audiolevels"], ["effecttype", "audiolevels"], ["mediatype", "audio"]].forEach(([t, v]) => { const x = doc.createElement(t); x.textContent = v; e.appendChild(x); });
+      const p = doc.createElement("parameter"); [["parameterid", "level"], ["name", "Level"], ["valuemin", "0"], ["valuemax", "3.98109"], ["value", "1"]].forEach(([t, v]) => { const x = doc.createElement(t); x.textContent = v; p.appendChild(x); }); e.appendChild(p);
+      c.insertBefore(L, G[0]); }
+    Array.from(L.getElementsByTagName("value")).forEach(v => { const x = parseFloat(v.textContent); if (isFinite(x)) v.textContent = String(+(x * k).toFixed(6)); });
+    G.forEach(f => c.removeChild(f)); });
   const kid = (n, t) => { for (const c of n.children) if (c.tagName === t) return c; return null; };
   const setT = (n, t, v) => { let c = kid(n, t); if (!c) { c = doc.createElement(t); n.appendChild(c); } c.textContent = String(v); };
   const media = kid(seq, "media"), F = x => Math.round(x * fps);
