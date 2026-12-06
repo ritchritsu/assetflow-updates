@@ -40,7 +40,7 @@ async function setup(step){
 /* ---------- the tracking server (keeps the AI loaded between clicks) ---------- */
 let srv = null, seq = 0; const waiting = new Map();
 let srvVer = 0;
-const engineVer = () => { try { return fs.statSync(path.join(extDir(), "af_track.py")).mtimeMs; } catch (e) { return 0; } };
+const engineVer = () => ["af_track.py", "af_plane.py", "af_photo3d.py", "af_imgai.py"].reduce((n, f) => { try { return n + fs.statSync(path.join(extDir(), f)).mtimeMs; } catch (e) { return n; } }, 0);   // any engine file updated: restart it
 function server(){
   if (srv && !srv.killed && srv.exitCode == null && srvVer === engineVer()) return srv;
   if (srv) { try { cp.exec("taskkill /pid " + srv.pid + " /T /F"); } catch (e) { try { srv.kill(); } catch (_) {} } srv = null; }   // engine updated: restart it
@@ -51,8 +51,8 @@ function server(){
   srv.stdout.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); let m; try { m = JSON.parse(l); } catch (e) { continue; }
     const w = m.id != null && waiting.get(m.id);
     if (m.ev === "stage" || m.ev === "prog") { (w ? w.on : onAny)(m); continue; }
-    if (w && (m.ev === "error" || ["frame", "preview", "track", "probe", "calib", "diffbox", "blur", "captions"].includes(m.ev))) { waiting.delete(m.id); m.ev === "error" ? (blog("error " + m.msg + " " + (m.tb || "")), w.bad(new Error(m.msg))) : w.ok(m); } } });
-  srv.stderr.on("data", d => { err = (err + d).slice(-3000); const m = /(\d+)%\|/.exec(String(d)); if (m && /Download|\.safetensors|model/i.test(String(d))) onAny({ ev: "stage", msg: "Downloading the tracking AI (one time)… " + m[1] + "%" }); });
+    if (w && (m.ev === "error" || ["frame", "preview", "track", "probe", "calib", "diffbox", "blur", "captions", "plane", "stickrender", "photo3d", "imgai", "behind", "card"].includes(m.ev))) { waiting.delete(m.id); m.ev === "error" ? (blog("error " + m.msg + " " + (m.tb || "")), w.bad(new Error(m.msg))) : w.ok(m); } } });
+  srv.stderr.on("data", d => { err = (err + d).slice(-3000); const m = /(\d+)%\|/.exec(String(d)); if (m && /Download|\.safetensors|model/i.test(String(d))) { const msg = { ev: "stage", msg: "Downloading the AI (one time)… " + m[1] + "%" }; onAny(msg); waiting.forEach(w => { try { w.on && w.on(msg); } catch (e) {} }); } });
   srv.on("close", c => { const tail = err.trim().split("\n").slice(-2).join(" "); waiting.forEach(w => w.bad(new Error("The tracking AI stopped" + (tail ? ": " + tail.slice(-200) : "")))); waiting.clear(); srv = null; });
   return srv; }
 let onAny = () => {};
@@ -163,8 +163,9 @@ window.addEventListener("mousemove", e => { if (!drag) return; const dx = e.clie
   moved = true; $("afk-imgw").classList.add("drag"); Z.x = drag.zx + dx; Z.y = drag.zy + dy; zoomDraw(); });
 window.addEventListener("mouseup", () => { drag = null; $("afk-imgw").classList.remove("drag"); });
 function clickAt(e, label){ if (!ctx || busy || e.target.closest(".afk-zoom")) return; e.preventDefault(); if (moved && label === 1) { moved = false; return; } const b = $("afk-img").getBoundingClientRect(); if (!b.width) return;
-  if (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom) return;
-  pts.push([Math.min(1, Math.max(0, (e.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (e.clientY - b.top) / b.height)), label]); showMask(); }
+  const q = window._afXY ? window._afXY($("afk-img"), e) : [e.clientX - b.left, e.clientY - b.top, b.width, b.height], u = q[0] / q[2], v = q[1] / q[3];   // right with the interface zoom too
+  if (u < 0 || u > 1 || v < 0 || v > 1) return;
+  pts.push([u, v, label]); showMask(); }
 $("afk-imgw").addEventListener("click", e => clickAt(e, e.altKey ? 0 : 1)); $("afk-imgw").addEventListener("contextmenu", e => clickAt(e, 0));
 $("afk-clear").onclick = () => { pts = []; showFrame(); drawMode(); };
 $("afk-here").onclick = async () => { if (!ctx) return; try { const r = await callJ("afk_sel"); refT = Math.min(ctx.r1 - 1 / ctx.fps, Math.max(ctx.r0, r.ph)); pts = []; showFrame(); drawMode(); } catch (e) { res("err", esc(e.message)); } };

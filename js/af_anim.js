@@ -31,7 +31,10 @@ const IN = [
   ["spin", "Spin in", 0.6, [ro([0, -180], [1, 0]), sc([0, 0], [1, 1])]],
   ["swing", "Swing in", 0.6, [ro([0, -25], [0.6, 6], [1, 0]), fadeIn]],
   ["stretch", "Elastic", 0.7, [sc([0, 0.3], [0.45, 1.15], [0.7, 0.95], [0.85, 1.03], [1, 1]), op([0, 0], [0.2, 1])]],
-  ["whip", "Whip in", 0.35, [po([0, [0.45, 0]], [1, [0, 0]]), ro([0, 8], [1, 0])]] ];
+  ["whip", "Whip in", 0.35, [po([0, [0.45, 0]], [1, [0, 0]]), ro([0, 8], [1, 0])]],
+  ["flip3d", "3D flip in", 0.55, [{ p: "RotY", k: [[0, 90], [0.7, -8], [1, 0]] }, op([0, 0], [0.3, 1])]],
+  ["tilt3d", "3D tilt in", 0.55, [{ p: "RotX", k: [[0, -70], [0.75, 6], [1, 0]] }, op([0, 0], [0.3, 1]), sc([0, 0.9], [1, 1])]],
+  ["swing3d", "3D swing in", 0.7, [{ p: "RotY", k: [[0, -60], [0.5, 18], [0.8, -6], [1, 0]] }, fadeIn]] ];
 const rev = T => T.map(t => ({ p: t.p, k: t.k.map(([f, v]) => [1 - f, v]).reverse() }));
 const ON = { "Fade in": "Fade out", "Pop in": "Pop out", "Zoom in": "Zoom out", "Grow": "Shrink", "Slide up": "Slide down out", "Slide down": "Slide up out", "Slide from left": "Slide out left", "Slide from right": "Slide out right", "Drop & bounce": "Lift & go", "Spin in": "Spin out", "Swing in": "Swing out", "Elastic": "Elastic out", "Whip in": "Whip out" };
 const OUT = IN.map(([id, n, d, T]) => [id + "-out", ON[n] || n + " out", d, rev(T)]);
@@ -44,6 +47,19 @@ const EMPH = [
   ["rubber", "Rubber band", 0.7, [sc([0, 1], [0.3, 1.22], [0.5, 0.9], [0.7, 1.06], [1, 1])]],
   ["flash", "Blink", 0.4, [op([0, 1], [0.3, 0.15], [0.6, 1], [1, 1])]],
   ["tada", "Tada", 0.8, [sc([0, 1], [0.15, 0.92], [0.3, 1.1], [0.9, 1.1], [1, 1]), ro([0, 0], [0.3, -4], [0.45, 4], [0.6, -4], [0.75, 4], [1, 0])]] ];
+/* Alive: pictures that move on their own for the whole clip (each loop is one cycle, repeated to the end) */
+const ry = (...k) => ({ p: "RotY", k }), rx = (...k) => ({ p: "RotX", k });
+const ALIVE = [
+  ["float", "Float", 3, [po([0, [0, 0]], [0.5, [0, -0.02]], [1, [0, 0]])]],
+  ["breathe", "Breathe", 2.6, [sc([0, 1], [0.5, 1.04], [1, 1])]],
+  ["bob", "Bob & tilt", 2.4, [po([0, [0, 0]], [0.5, [0, -0.015]], [1, [0, 0]]), ro([0, -2], [0.5, 2], [1, -2])]],
+  ["sway", "Sway", 3.2, [ro([0, -4], [0.5, 4], [1, -4])]],
+  ["jelly", "Jelly", 1.6, [sc([0, 1], [0.25, 1.035], [0.5, 0.98], [0.75, 1.02], [1, 1]), ro([0, 0], [0.25, 1.5], [0.75, -1.5], [1, 0])]],
+  ["orbit", "Orbit", 4, [po([0, [0.012, 0]], [0.25, [0, -0.012]], [0.5, [-0.012, 0]], [0.75, [0, 0.012]], [1, [0.012, 0]])]],
+  ["hover3d", "3D hover", 4, [ry([0, -14], [0.5, 14], [1, -14]), rx([0, 4], [0.5, -4], [1, 4]), po([0, [0, 0]], [0.5, [0, -0.012]], [1, [0, 0]])]],
+  ["lean3d", "3D lean", 3, [rx([0, 10], [0.5, -6], [1, 10])]],
+  ["coin3d", "3D spin", 2, [ry([0, 0], [1, 360])]],
+  ["idle", "Idle shake", 1, [po(...jitter(6, 0.004, false))]] ];
 const CAM = [
   ["punch", "Zoom punch", 0.6, [sc([0, 1], [0.15, 1.2], [0.7, 1.2], [1, 1])]],
   ["snap", "Snap zoom (stay)", 0.2, [sc([0, 1], [1, 1.25])]],
@@ -56,9 +72,10 @@ const CAM = [
 
 /* ---------- Effects (CapCut-style looks), made from Premiere's own effects so everything stays editable ----------
    [id, name, group, [effect, {setting: value}]..., preview CSS filter, preview motion ("flicker" | "wobble" | "shake" | "")] */
-const E_ = (dn, m, P) => ({ dn, m, p: Object.entries(P).map(([n, v]) => ({ n, v })) });
+const E_ = (dn, m, P) => ({ dn, m, p: Object.entries(P).map(([n, v]) => v && v.c ? { n, c: v.c } : { n, v }) });
 const HLS = (h, l, s) => E_("Color Balance (HLS)", "AE.ADBE Color Balance (HLS)", { Hue: h, Lightness: l, Saturation: s }), BC = (b, c) => E_("Brightness & Contrast", "AE.ADBE Brightness & Contrast 2", { Brightness: b, Contrast: c });
 const NOISE = a => E_("Noise", "AE.ADBE Noise2", { "Amount of Noise": a }), BW = E_("Black & White", "AE.ADBE Black & White", {});
+const SHADOW = (op, dist, soft) => E_("Drop Shadow", "AE.ADBE Drop Shadow", { Opacity: op, Direction: 135, Distance: dist, Softness: soft }), GLOW = (size, bright, col, fade) => E_("Alpha Glow", "AE.ADBE Alpha Glow", { Glow: size, Brightness: bright, "Start Color": { c: col }, "Fade Out": fade });
 const STROBE = (blend, dur, per) => E_("Strobe Light", "AE.ADBE Strobe", { "Blend With Original": blend, "Strobe Duration (secs)": dur, "Strobe Period (secs)": per });
 const LOOKS = [
   ["vintage", "Vintage", "Retro", [HLS(-6, 0, -40), BC(4, 14), NOISE(10)], "sepia(.45) saturate(.75) contrast(1.1)", ""],
@@ -83,13 +100,23 @@ const LOOKS = [
   ["fisheye", "Fisheye", "Lens", [E_("Lens Distortion", "PR.ADBE Lens Distortion", { Curvature: -45 })], "", "bulge"],
   ["pinch", "Pinch", "Lens", [E_("Lens Distortion", "PR.ADBE Lens Distortion", { Curvature: 35 })], "", "pinch"],
   ["mirror", "Mirror", "Lens", [E_("Mirror", "AE.ADBE Mirror", { "Reflection Center": [0.5, 0.5], "Reflection Angle": 0 })], "", "mirror"],
-  ["emboss", "Emboss", "Lens", [E_("Color Emboss", "AE.ADBE Color Emboss", { Relief: 2, Contrast: 250, "Blend With Original": 40 })], "contrast(1.4) saturate(.6)", ""] ];
-const CATS = [["mine", "My presets", "Where each preset was made for (start, end, or the whole clip)", []], ["in", "In", "Start of the clip", IN], ["out", "Out", "End of the clip", OUT], ["ph", "Emphasis", "At the playhead", EMPH], ["cam", "Camera", "At the playhead (on footage)", CAM], ["fx", "Effects", "The whole clip (stack as many as you like)", []]];
-const AT = { in: "in", out: "out", ph: "ph", cam: "ph" };
+  ["emboss", "Emboss", "Lens", [E_("Color Emboss", "AE.ADBE Color Emboss", { Relief: 2, Contrast: 250, "Blend With Original": 40 })], "contrast(1.4) saturate(.6)", ""],
+  /* text styles: Premiere's own effects on a title (or any cut-out picture), so they stay editable in Effect Controls */
+  ["tshadow", "Soft shadow", "Text", [SHADOW(75, 6, 18)], "drop-shadow(3px 4px 5px rgba(0,0,0,.8))", ""],
+  ["thard", "Hard shadow", "Text", [SHADOW(100, 8, 0)], "drop-shadow(4px 5px 0 #000)", ""],
+  ["toutline", "Black outline", "Text", [GLOW(4, 255, [0, 0, 0], false)], "drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000)", ""],
+  ["twhite", "White outline", "Text", [GLOW(4, 255, [255, 255, 255], false)], "drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff)", ""],
+  ["tpop", "Outline + shadow", "Text", [GLOW(4, 255, [0, 0, 0], false), SHADOW(100, 7, 0)], "drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(0 0 1px #000) drop-shadow(4px 5px 0 #000)", ""],
+  ["tglow", "Glow", "Text", [GLOW(22, 200, [255, 255, 255], true)], "drop-shadow(0 0 6px rgba(255,255,255,.9)) drop-shadow(0 0 12px rgba(255,255,255,.6))", ""],
+  ["tneon", "Neon", "Text", [GLOW(26, 230, [0, 220, 255], true), GLOW(6, 255, [0, 220, 255], false)], "drop-shadow(0 0 2px #0df) drop-shadow(0 0 8px #0df) drop-shadow(0 0 16px #0bf)", ""],
+  ["tgold", "Gold glow", "Text", [GLOW(18, 220, [255, 190, 40], true), SHADOW(90, 5, 6)], "drop-shadow(0 0 6px #fb2) drop-shadow(0 0 12px rgba(255,180,0,.6)) drop-shadow(3px 4px 3px #000)", ""],
+  ["tbevel", "Bevel", "Text", [E_("Bevel Alpha", "AE.ADBE Bevel Alpha", { "Edge Thickness": 3, "Light Intensity": 0.6 }), SHADOW(80, 5, 8)], "drop-shadow(-1px -1px 0 rgba(255,255,255,.6)) drop-shadow(2px 3px 3px rgba(0,0,0,.8))", ""] ];
+const CATS = [["mine", "My presets", "Where each preset was made for (start, end, or the whole clip)", []], ["in", "In", "Start of the clip", IN], ["out", "Out", "End of the clip", OUT], ["ph", "Emphasis", "At the playhead", EMPH], ["cam", "Camera", "At the playhead (on footage)", CAM], ["alive", "Alive", "Loops for the whole clip: pictures that float, breathe, sway, hover in 3D", ALIVE], ["fx", "Effects", "The whole clip (stack as many as you like)", []]];
+const AT = { in: "in", out: "out", ph: "ph", cam: "ph", alive: "all" };
 
 /* strength scales how far each value goes from "as it is" */
 function shape(T, dur, str){ return T.map(t => ({ p: t.p, k: t.k.map(([f, v]) => [Math.round(f * dur * 1000) / 1000,
-  t.p === "Position" ? [v[0] * str, v[1] * str] : t.p === "Rotation" ? v * str : t.p === "Opacity" ? v : Math.max(0, 1 + (v - 1) * str)]) })); }
+  t.p === "Position" ? [v[0] * str, v[1] * str] : (t.p === "Rotation" || t.p === "RotY" || t.p === "RotX") ? (Math.abs(v) >= 360 ? v : v * str) : t.p === "Opacity" ? v : Math.max(0, 1 + (v - 1) * str)]) })); }
 
 /* ---------- preview: the same keys as CSS keyframes ---------- */
 function css(name, T, smooth, look){
@@ -250,7 +277,8 @@ function stop(c){ const v = PLAY.get(c); if (!v) return; PLAY.delete(c); if (v.a
 document.head.appendChild(el("style", null, ".afa-end{grid-column:1/-1;height:1px}.afa-lg{grid-column:1/-1;font-size:10px;text-transform:uppercase;letter-spacing:.07em;color:var(--text3,#888);margin:6px 2px -2px}.afa-scene{position:relative;contain:none}.afa-sky{position:absolute;inset:0;background:linear-gradient(#ff9a5a 0,#d9668f 45%,#5a4f9e 100%)}.afa-sky .sun{position:absolute;left:58%;top:22%;width:20px;height:20px;border-radius:50%;background:#ffe27a}.afa-sky .h1{position:absolute;left:-10%;right:30%;bottom:0;height:42%;background:#2f6b4f;border-radius:50% 50% 0 0}.afa-sky .h2{position:absolute;left:35%;right:-15%;bottom:0;height:30%;background:#244f3b;border-radius:50% 50% 0 0}@keyframes afl-flicker{0%,100%{opacity:1}10%{opacity:.55}14%{opacity:1}40%{opacity:.8}44%{opacity:1}72%{opacity:.6}75%{opacity:1}}@keyframes afl-wobble{0%,100%{transform:translateX(0) skewX(0)}50%{transform:translateX(2px) skewX(3deg)}}@keyframes afl-shake{0%,100%{transform:translate(0)}20%{transform:translate(-2px,1px)}40%{transform:translate(2px,-1px)}60%{transform:translate(-1px,0)}80%{transform:translate(1px,1px)}}@keyframes afl-steps{0%{transform:translateX(-6px)}100%{transform:translateX(6px)}}.m-flicker .afa-sky{animation:afl-flicker .9s infinite}.m-wobble .afa-sky{animation:afl-wobble 1.2s ease-in-out infinite}.m-shake .afa-sky{animation:afl-shake .35s steps(2) infinite}.m-steps .afa-sky{animation:afl-steps 1.6s steps(8) infinite alternate}.m-pixel .afa-sky:after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,rgba(0,0,0,.18) 1px,transparent 1px) 0 0/8px 8px,linear-gradient(rgba(0,0,0,.18) 1px,transparent 1px) 0 0/8px 8px}.m-grain .afa-sky:after{content:'';position:absolute;inset:0;opacity:.35;background:radial-gradient(rgba(255,255,255,.9) .5px,transparent .9px) 0 0/3px 3px,radial-gradient(rgba(0,0,0,.9) .5px,transparent .9px) 1px 2px/4px 4px}.m-bulge .afa-sky{transform:scale(1.18);border-radius:40%}.m-pinch .afa-sky{transform:scale(.86);border-radius:12%}.m-mirror .afa-sky{transform:scaleX(-1)}"));
 function looksGrid(G){ let g0 = "";
   LOOKS.forEach(L => { if (L[2] !== g0) { g0 = L[2]; G.appendChild(el("div", "afa-lg", g0)); }
-    const c = el("div", "afa-card" + (pick && pick.look === L ? " sel" : ""), '<div class="afa-stage afa-scene' + (L[5] ? " m-" + L[5] : "") + '"><div class="afa-sky" style="filter:' + (L[4] || "none") + '"><i class="sun"></i><i class="h1"></i><i class="h2"></i></div></div><div class="afa-name">' + L[1] + "<i>" + L[3].map(e => e.dn).filter((v, i, a) => a.indexOf(v) === i).length + " fx</i></div>");
+    const c = el("div", "afa-card" + (pick && pick.look === L ? " sel" : ""), (L[2] === "Text" ? '<div class="afa-stage afa-tstage"><div class="afa-tx" style="filter:' + (L[4] || "none") + '">Aa</div></div>'
+      : '<div class="afa-stage afa-scene' + (L[5] ? " m-" + L[5] : "") + '"><div class="afa-sky" style="filter:' + (L[4] || "none") + '"><i class="sun"></i><i class="h1"></i><i class="h2"></i></div></div>') + '<div class="afa-name">' + L[1] + "<i>" + L[3].map(e => e.dn).filter((v, i, a) => a.indexOf(v) === i).length + " fx</i></div>");
     c.title = L[3].map(e => e.dn).join(" + ");
     c.onclick = () => { pick = { look: L, 1: L[1] }; G.querySelectorAll(".afa-card").forEach(x => x.classList.toggle("sel", x === c)); st(L[1] + " (" + c.title + ") — double-click or Apply."); };
     c.ondblclick = () => { c.onclick(); apply(); };
@@ -278,9 +306,12 @@ document.head.appendChild(el("style", null,
   ".afa-onrow{display:flex;align-items:flex-start;gap:6px}.afa-on{flex:1;display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:10.5px}.afa-dim{color:var(--text3,#888)}" +
   ".afa-chip{display:inline-flex;align-items:center;gap:4px;background:rgba(10,132,255,.16);border:1px solid rgba(10,132,255,.35);color:#cfe3ff;border-radius:10px;padding:1px 4px 1px 8px}.afa-chip button{background:transparent;border:0;color:#9bb;cursor:pointer;font-size:10px;padding:0 2px}.afa-chip button:hover{color:#fff}" +
   "#afa-panel.pv .afa-bar>*:not(#afa-st){display:none!important}#afa-panel.pv .afa-bar{margin-top:8px}" +
+  ".afa-tstage{background:linear-gradient(135deg,#5a6b8a,#2c3448)}.afa-tx{font:900 30px/1 'Segoe UI',Impact,system-ui;color:#fff;letter-spacing:-.5px}#afa-panel.afa-pv .afa-tstage{background:var(--afa-frame) center/cover no-repeat}" +
+  ".afa-pvrow{display:flex;align-items:center;gap:8px;font-size:10.5px;color:var(--text3,#999);margin:0 2px 8px}" +
+  "#afa-panel.afa-pv .afa-tile{background:var(--afa-frame) center/cover no-repeat;color:transparent;width:64px;height:36px;box-shadow:0 2px 8px rgba(0,0,0,.5)}#afa-panel.afa-pv .afa-sky{background:var(--afa-frame) center/cover no-repeat!important}#afa-panel.afa-pv .afa-sky i{display:none}" +
   ".afa-seg{display:flex;gap:3px}.afa-seg button{border:1px solid rgba(255,255,255,.12);background:transparent;color:#bbb;font-size:10.5px;padding:3px 9px;border-radius:12px;cursor:pointer}.afa-seg button.on{background:rgba(255,255,255,.12);color:#fff}"));
 const Pn = el("div", null, '<div class="afa-wrap"><div class="afa-h">Animate</div><div class="afa-p" id="afa-p"></div>' +
-  '<div class="afa-tabs" id="afa-tabs"></div><div class="afa-where" id="afa-where"></div><div class="afa-grid" id="afa-grid"></div>' +
+  '<div class="afa-tabs" id="afa-tabs"></div><div class="afa-pvrow"><span>Preview on</span><div class="afa-seg" id="afa-pv"><button data-v="s">Sample</button><button data-v="c">My clip</button></div><span class="afa-dim" id="afa-pvst"></span></div><div class="afa-where" id="afa-where"></div><div class="afa-grid" id="afa-grid"></div>' +
   '<div class="afa-bar"><div class="afa-row"><span>Duration</span><input type="range" id="afa-dur" min="0" max="1" step="0.01"><b id="afa-durv"></b></div>' +
   '<div class="afa-row"><span>Strength</span><input type="range" id="afa-str" min="0.25" max="2" step="0.05" value="' + LS.get("afa_str", "1") + '"><b id="afa-strv"></b></div>' +
   '<div class="afa-row"><span>Easing</span><div class="afa-seg" id="afa-ease"><button data-v="5">Smooth</button><button data-v="0">Linear</button></div></div>' +
@@ -337,9 +368,16 @@ async function addSounds(T, starts){ if (!$("afa-snd").checked || !starts.length
 /* every animation AssetFlow adds gets a number (kept here with its name) so it can be listed and removed later */
 const TAGS = (() => { try { return JSON.parse(localStorage.getItem("afa_tags") || "{}"); } catch (e) { return {}; } })();
 function newTag(name){ let n = +LS.get("afa_tagn", "7000"); n = n >= 8999 ? 7001 : n + 1; LS.set("afa_tagn", String(n)); TAGS[n] = name; try { localStorage.setItem("afa_tags", JSON.stringify(TAGS)); } catch (e) {} return n; }
+/* what's on each clip (its one AssetFlow Transform): name + the stretch of time it covers, so one can be taken off without touching the rest */
+const LED = (() => { try { return JSON.parse(localStorage.getItem("afa_led2") || "{}"); } catch (e) { return {}; } })();
+function saveLed(){ try { const ids = Object.keys(LED); if (ids.length > 400) ids.slice(0, ids.length - 400).forEach(k => delete LED[k]); localStorage.setItem("afa_led2", JSON.stringify(LED)); } catch (e) {} }
+function addLed(wins, name){ (wins || []).forEach(([id, a, b]) => { const L = (LED[id] || []).filter(x => x.b < a - 0.001 || x.a > b + 0.001); L.push({ n: name, a, b }); L.sort((x, y) => x.a - y.a); LED[id] = L.slice(-12); }); saveLed(); }
 async function onClip(){ const B = $("afa-on"); try { const r = await call("afa_list"); if (!r.clip) { B.innerHTML = '<span class="afa-dim">Select a clip to see its animations.</span>'; return; }
-    B.innerHTML = r.list.length ? '<span class="afa-dim">On ' + r.clip.replace(/</g, "&lt;") + ':</span>' + r.list.map(x => '<span class="afa-chip">' + (TAGS[x.tag] || "Animation").replace(/</g, "&lt;") + '<button data-i="' + x.i + '" data-tag="' + x.tag + '" title="Remove this animation">✕</button></span>').join("") : '<span class="afa-dim">No AssetFlow animations on ' + r.clip.replace(/</g, "&lt;") + ".</span>";
-    B.querySelectorAll("button[data-i]").forEach(b => b.onclick = async () => { b.disabled = true; try { await call("afa_remove", { i: +b.dataset.i, tag: +b.dataset.tag }); st("✓ Removed. It's left as an empty Transform in Effect Controls (delete it there if you like)."); } catch (e) { st("⚠ " + e.message); } onClip(); }); }
+    const nm = r.clip.replace(/</g, "&lt;"); if (!r.keyed) { delete LED[r.id]; saveLed(); B.innerHTML = '<span class="afa-dim">No AssetFlow animations on ' + nm + ".</span>"; return; }
+    const L = LED[r.id] || [], chip = (t, i) => '<span class="afa-chip">' + t.replace(/</g, "&lt;") + '<button data-i="' + i + '" title="Take this one off">✕</button></span>';
+    B.innerHTML = '<span class="afa-dim">On ' + nm + ':</span>' + (L.length ? L.map(x => chip(x.n, L.indexOf(x))).join("") + (L.length > 1 ? chip("All", -1) : "") : chip("AssetFlow motion", -1));
+    B.querySelectorAll("button[data-i]").forEach(b => b.onclick = async () => { b.disabled = true; const i = +b.dataset.i;
+      try { await call("afa_remove", i < 0 ? { id: r.id, all: true } : { id: r.id, a: L[i].a, b: L[i].b }); if (i < 0) delete LED[r.id]; else L.splice(i, 1); saveLed(); st("✓ Taken off."); } catch (e) { st("⚠ " + e.message); } onClip(); }); }
   catch (e) { B.innerHTML = '<span class="afa-dim">' + e.message + "</span>"; } }
 /* preview only: a click copies the preset's exact name, to paste into Premiere's Effects panel search and drag onto the clip
    (native drag and drop is instant and is a single Ctrl+Z; applying from a script is many small steps) */
@@ -347,11 +385,11 @@ function copyName(n){ let ok = false; try { const t = document.createElement("te
   st((ok ? "📋 Copied “" + n + "”" : "“" + n + "”") + " — paste it into the Effects panel search (Ctrl+V), then drag it onto your clip."); }
 let busy = false;
 async function apply(){ if (busy) return; if (!pick) { st("Pick an animation first."); return; } busy = true; $("afa-go").disabled = true;
-  if (pick.look) { try { const L = pick.look, r = await call("afa_preset", { fx: L[3], ty: 0, d: 1, tag: newTag(L[1]) });
-      st(r.missing.length ? "⚠ " + L[1] + ": Premiere doesn't have " + r.missing.join(", ") + " here." : "✓ " + L[1] + " on " + r.done + " clip" + (r.done > 1 ? "s" : "") + ". Stack more if you like; to take it off, delete its effects in Effect Controls (or Ctrl+Z).");
+  if (pick.look) { try { const L = pick.look, r = await call("afa_preset", { fx: L[3], ty: 0, d: 1, tag: newTag(L[1]) }); addLed(r.wins, L[1]);
+      st(r.missing.length ? "⚠ " + L[1] + ": Premiere doesn't have " + r.missing.join(", ") + " here." : "✓ " + L[1] + " on " + r.done + " clip" + (r.done > 1 ? "s" : "") + ". Applying it again changes it instead of adding another copy.");
       try { window._afBootLog && _afBootLog("look " + L[0] + " " + r.done + " miss " + r.missing.join("|") + " err " + (r.err || "-") + " np " + (r.np || "-")); } catch (e) {} }
     catch (e) { st("⚠ " + e.message); } finally { busy = false; $("afa-go").disabled = false; onClip(); } return; }
-  if (pick.mine) { try { const p = pick.mine, r = await call("afa_preset", { fx: p.fx, ty: p.ty, d: p.d, tag: newTag(p.n) });
+  if (pick.mine) { try { const p = pick.mine, r = await call("afa_preset", { fx: p.fx, ty: p.ty, d: p.d, tag: newTag(p.n) }); addLed(r.wins, p.n);
       const pv = prevOf(p), Tsec = pv ? pv.T.map(t => ({ p: t.p, k: t.k.map(([f, v]) => [pv.lo + f * pv.span, v]) })) : [];
       const starts = (r.spans || []).map(([s0, e0]) => p.ty === 2 ? e0 - p.d : p.ty === 0 && p.d > 0 ? s0 : s0), scale = (r.spans || []).map(([s0, e0]) => p.ty === 0 && p.d > 0 ? (e0 - s0) / p.d : 1);
       let sn = ""; if (Tsec.length && starts.length) { const sc = scale[0] || 1; sn = await addSounds(Tsec.map(t => ({ p: t.p, k: t.k.map(([tt, v]) => [tt * sc, v]) })), starts); }
@@ -359,16 +397,40 @@ async function apply(){ if (busy) return; if (!pick) { st("Pick an animation fir
       st(bad ? "⚠ The effect went on but Premiere didn't take its keyframes" + (r.err ? " (" + r.err + ")" : r.np ? " (" + r.np.slice(0, 120) + ")" : "") + ". Send me this message." :
         "✓ " + p.n + " on " + r.done + " clip" + (r.done > 1 ? "s" : "") + (r.missing.length ? ". Not available here: " + r.missing.join(", ") : "") + "." + sn + " Ctrl+Z to undo."); try { window._afBootLog && _afBootLog("preset " + p.n + " " + r.done + " keys " + r.keys + " miss " + r.missing.join("|") + " err " + (r.err || "-") + " np " + (r.np || "-")); } catch (e) {} }
     catch (e) { st("⚠ " + e.message); } finally { busy = false; $("afa-go").disabled = false; onClip(); } return; }
-  try { const dur = durOf(), tr = shape(pick[3], dur, +$("afa-str").value), r = await call("afa_layer", { tracks: tr, at: AT[cat], dur, ease, tag: newTag(pick[1]), blur: true });
+  try { const dur = durOf(), tr = shape(pick[3], dur, +$("afa-str").value), r = await call("afa_layer", { tracks: tr, at: AT[cat], dur, ease, tag: newTag(pick[1]), blur: true, loop: AT[cat] === "all" }); addLed(r.wins, pick[1]);
     const sn = r.done ? await addSounds(tr, r.at || []) : "";
     if (r.done && !r.keys) { st("⚠ The Transform went on but Premiere didn't take its keyframes" + (r.err ? " (" + r.err + ")" : r.np ? " (" + r.np.slice(0, 120) + ")" : "") + ". Send me this message."); try { window._afBootLog && _afBootLog("animate " + pick[0] + " NOKEYS err " + (r.err || "-") + " np " + (r.np || "-")); } catch (e) {} return; }
-    st(r.done ? "✓ " + pick[1] + " on " + r.done + " clip" + (r.done > 1 ? "s" : "") + (r.skipped ? " (" + r.skipped + " skipped" + (AT[cat] === "ph" ? ": the playhead isn't over them" : "") + ")" : "") + "." + sn + " Take it off any time with its ✕ below." : "⚠ Nothing changed" + (AT[cat] === "ph" ? ": put the playhead over the selected clip." : "."));
+    st(r.done ? "✓ " + pick[1] + " on " + r.done + " clip" + (r.done > 1 ? "s" : "") + (r.skipped ? " (" + r.skipped + " skipped" + (AT[cat] === "ph" ? ": the playhead isn't over them" : "") + ")" : "") + "." + sn + " It's in the clip's one AssetFlow Transform; take it off with its ✕ below." : "⚠ Nothing changed" + (AT[cat] === "ph" ? ": put the playhead over the selected clip." : "."));
     try { window._afBootLog && _afBootLog("animate " + pick[0] + " " + r.done + "/" + r.skipped + " keys " + r.keys + " err " + (r.err || "-") + " np " + (r.np || "-")); } catch (e) {} }
   catch (e) { st("⚠ " + e.message); } finally { busy = false; $("afa-go").disabled = false; onClip(); } }
 $("afa-go").onclick = apply;
+/* previews on your own footage: the frame under the playhead of the clip you clicked, instead of the sample box */
+let pvMode = LS.get("afa_pv", "s");
+async function pvLoad(){ const Q = window._afQuick && window._afQuick.lib; if (!Q) { $("afa-pvst").textContent = "still loading…"; return false; }
+  $("afa-pvst").textContent = "getting your frame…";
+  try { const c = await Q.callJ("afq_target"), f = await Q.exportFrame(Math.round(c.ph * c.fps) / c.fps); if (!f) throw new Error("Premiere didn't export the frame");
+    Pn.style.setProperty("--afa-frame", 'url("' + Q.fileUrl(f) + '")'); Pn.classList.add("afa-pv"); $("afa-pvst").textContent = "✓ " + c.name; return true; }
+  catch (e) { $("afa-pvst").textContent = "⚠ " + e.message; return false; } }
+function pvDraw(){ $("afa-pv").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === pvMode)); }
+$("afa-pv").querySelectorAll("button").forEach(b => b.onclick = async () => { pvMode = b.dataset.v; LS.set("afa_pv", pvMode); pvDraw();
+  if (pvMode === "c") { if (!(await pvLoad())) { pvMode = "s"; pvDraw(); Pn.classList.remove("afa-pv"); } } else { Pn.classList.remove("afa-pv"); $("afa-pvst").textContent = ""; } });
+pvDraw(); if (pvMode === "c") setTimeout(() => { if (Pn.classList.contains("open")) pvLoad(); }, 4000);
 $("afa-onr").onclick = onClip;
 tabs(); grid();
-window._afAnim = { reload: () => { LIB = null; grid(); }, setLib: L => { LIB = L; libErr = ""; grid(); } };
+/* the command bar (and other tabs) can list and run everything here */
+function cmdItems(){ const R = []; CATS.forEach(([k, n, d, L]) => (L || []).forEach(A => R.push({ id: "anim:" + k + ":" + A[0], name: A[1], group: "Animate · " + n })));
+  LOOKS.forEach(L => R.push({ id: "look:" + L[0], name: L[1], group: "Effects · " + L[2] }));
+  try { if (!LIB) loadLib(); } catch (e) {} (LIB || []).forEach(p => R.push({ id: "mine:" + p.n, name: p.n, group: "My presets" }));
+  return R; }
+async function runCmd(id){ const i = id.indexOf(":"), kind = id.slice(0, i), rest = id.slice(i + 1); const keep = [cat, pick, durOver];
+  try {
+    if (kind === "anim") { const j = rest.indexOf(":"), k = rest.slice(0, j), a = rest.slice(j + 1), C = CATS.find(c => c[0] === k), A = C && C[3].find(x => x[0] === a); if (!A) throw new Error("Not in Animate any more: " + id); cat = k; pick = A; durOver = null; }
+    else if (kind === "look") { const L = LOOKS.find(x => x[0] === rest); if (!L) throw new Error("Not in Effects any more: " + rest); pick = { look: L, 1: L[1] }; }
+    else if (kind === "mine") { if (!LIB) loadLib(); const p = (LIB || []).find(x => x.n === rest); if (!p) throw new Error("Preset not found: " + rest); pick = { mine: p, 1: p.n }; }
+    else throw new Error("Unknown: " + id);
+    if (busy) throw new Error("Animate is still busy with the last one. Try again in a second."); await apply(); return $("afa-st").textContent; }
+  finally { [cat, pick, durOver] = keep; } }
+window._afAnim = { reload: () => { LIB = null; grid(); }, setLib: L => { LIB = L; libErr = ""; grid(); }, items: cmdItems, run: runCmd };
 
 /* ---------- sidebar entry (under Edit, after Tools) ---------- */
 let hidGrid = false, waitL = 0;
@@ -376,7 +438,7 @@ function setOpen(on, nav){ const gw = document.getElementById("grid-wrap");
   if (on) { ["freesound-panel", "downloader-panel", "timestamp-panel", "markers-panel", "versioning-panel", "settings-panel", "afx-qc", "afl-panel", "afv-panel", "afk-panel", "aff-panel", "aft-panel"].forEach(x => { const e = document.getElementById(x); e && e.classList.remove("open"); });
     const tb = document.getElementById("tags-browser"); tb && tb.classList.remove("show");
     if (gw && gw.style.display !== "none") { gw.style.display = "none"; hidGrid = true; }
-    document.querySelectorAll(".cat-item").forEach(e => e.classList.toggle("active", e === nav)); Pn.classList.add("open"); if (cat === "mine" && !LIB) grid(); }
+    document.querySelectorAll(".cat-item").forEach(e => e.classList.toggle("active", e === nav)); Pn.classList.add("open"); if (cat === "mine" && !LIB) grid(); if (pvMode === "c" && !Pn.classList.contains("afa-pv")) pvLoad(); }
   else if (Pn.classList.contains("open")) { Pn.classList.remove("open"); if (hidGrid && gw) { gw.style.display = ""; hidGrid = false; } } }
 function install(){
   const side = document.getElementById("sidebar"), gw = document.getElementById("grid-wrap"), after = document.getElementById("aft-nav"); if (!side || !gw || !after) return false; if (document.getElementById("afa-nav")) return true;

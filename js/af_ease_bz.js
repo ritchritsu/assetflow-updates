@@ -34,21 +34,26 @@ function locate(xml, specs){
       hits[k].push({ start: m.index + 11, end: m.index + 11 + m[1].length, E }); }); }
   return hits; }
 /* new Keyframes text: marker removed, every gap gets the curve as real handles */
-function build(E, curve){
-  const K = E.filter((e, i) => i !== 1).map(e => e.slice()), twoD = K[0].length >= 14 || String(K[0][1]).indexOf(":") >= 0;
-  for (let i = 0; i + 1 < K.length; i++) { const A = K[i], B = K[i + 1], d = (tk(B) - tk(A)) / TPS; if (!(d > 0)) continue;
+function build(E, curve, holds){
+  const K = E.filter((e, i) => i !== 1).map(e => e.slice()), twoD = K[0].length >= 14 || String(K[0][1]).indexOf(":") >= 0, H = new Set(holds || []);
+  for (let i = 0; i + 1 < K.length; i++) { const A = K[i], B = K[i + 1], d = (tk(B) - tk(A)) / TPS; if (!(d > 0) || H.has(i)) continue;   // Hold keys stay holds
     const va = vals(A), vb = vals(B); let slope;
     if (twoD) slope = Math.hypot(...va.map((x, j) => vb[j] - x)) / d; else slope = (vb[0] - va[0]) / d;
     const h = handles(curve, slope, twoD); if (!h) return null;
-    A[2] = "5"; B[2] = "5"; A[6] = num(h.outS); A[7] = num(h.outI); B[4] = num(h.inS); B[5] = num(h.inI); }
+    A[2] = "5"; if (!H.has(i + 1)) B[2] = "5"; A[6] = num(h.outS); A[7] = num(h.outI); B[4] = num(h.inS); B[5] = num(h.inI); }
   return K.map(e => e.join(",")).join(";") + ";"; }
 function gun(buf){ return buf[0] === 0x1f && buf[1] === 0x8b ? zlib.gunzipSync(buf).toString("utf8") : buf.toString("utf8"); }
 /* -> {xml (patched), done:[q...], bake:[q...] (couldn't be written as handles), missing:[q...]} */
 function patch(xml, specs){
   const hits = locate(xml, specs), edits = [], done = [], bake = [], missing = [];
-  specs.forEach((s, k) => { if (hits[k].length !== 1) { missing.push(s.q); return; }
-    const h = hits[k][0], txt = build(h.E, s.curve); if (txt == null) { bake.push(s.q); return; }
-    edits.push([h.start, h.end, txt]); done.push(s.q); });
+  /* several selected clips can carry the very same animation: then each marked copy is one of them, and they all get the same curve */
+  const sig = s => JSON.stringify([s.n, s.keys, s.curve, s.holds || []]), group = new Map();
+  specs.forEach((s, k) => { const g = sig(s); if (!group.has(g)) group.set(g, []); group.get(g).push(k); });
+  const used = new Set();
+  specs.forEach((s, k) => { const n = group.get(sig(s)).length, H = hits[k].filter(h => !used.has(h.start));
+    if (hits[k].length !== n || !H.length) { missing.push(s.q); return; }
+    const h = H[0], txt = build(h.E, s.curve, s.holds); if (txt == null) { bake.push(s.q); return; }
+    used.add(h.start); edits.push([h.start, h.end, txt]); done.push(s.q); });
   edits.sort((a, b) => b[0] - a[0]); let out = xml;
   for (const [a, b, t] of edits) out = out.slice(0, a) + t + out.slice(b);
   return { xml: out, done, bake, missing }; }

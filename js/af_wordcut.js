@@ -22,7 +22,7 @@ function setOpen(on, nav){ const gw = document.getElementById("grid-wrap");
     document.querySelectorAll(".cat-item").forEach(e => e.classList.toggle("active", e === nav)); Pn.classList.add("open"); load(); }
   else if (Pn.classList.contains("open")) { Pn.classList.remove("open"); if (hidGrid && gw) { gw.style.display = ""; hidGrid = false; } } }
 let waitL = 0;
-function install(){ const side = document.getElementById("sidebar"), gw = document.getElementById("grid-wrap"), anchor = document.getElementById("aff-nav");
+function install(){ const side = document.getElementById("sidebar"), gw = document.getElementById("grid-wrap"), anchor = document.getElementById("aff-nav") || document.getElementById("afk-nav") || document.getElementById("afv-nav");
   if (!side || !gw || !anchor) return false; if (document.getElementById("afw-nav")) return true;
   if (!side.dataset.aflDone && ++waitL < 40) return false;   // after the sidebar is grouped, so it lands under Edit
   const nav = el("div", "cat-item", '<span class="cat-emoji" data-tip="WordCut">✂️</span> <span class="cat-label">WordCut</span>'); nav.id = "afw-nav"; nav.dataset.cat = "__afw__"; nav.dataset.tooltip = "WordCut";

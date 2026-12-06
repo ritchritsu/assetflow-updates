@@ -443,6 +443,238 @@ def cmd_track(J):
         out.append([round(r[0] / w, 6), round(r[1] / h, 6), round(r[2], 5), round(r[3], 4), ok] + [round(float(v), 6) for v in Jn.reshape(-1)] + [round(r[9] / w, 6), round(r[10] / h, 6)])   # + where it stands (feet)
     say(ev="track", id=J.get("id"), fr=out, k_ref=k_ref, W=W, H=H, secs=round(time.time() - t0, 1), nf=nf, box0=BOX0[:])
 
+# ---------- Stick it in the game: follow a flat surface (4 corners, perspective) ----------
+def cmd_plane(J):
+    """J: file, a, b, ref (video seconds), fps (frames per second of VIDEO time to report), quad [[u,v] x4] (0..1, UL UR LR LL) on the ref frame.
+    -> fr: one row per reported frame: [u0,v0,u1,v1,u2,v2,u3,v3, ok], k_ref"""
+    import cv2; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); from af_plane import PlaneTracker
+    ff, file, fps = J["ffmpeg"], J["file"], float(J["fps"]); a, b, ref = float(J["a"]), float(J["b"]), float(J["ref"])
+    W, H = probe(ff, file); w, h = size(W, H, int(J.get("pw", 1280))); nf = native_fps(ff, file) or fps
+    n_tot = max(1, int(round((b - a) * fps))); k_ref = min(n_tot - 1, max(0, int(round((ref - a) * fps)))); t0 = time.time()
+    tref = a + k_ref / fps; m_ref = int(round(tref * nf)); m_a = int(math.floor(a * nf)); m_b = int(math.ceil(b * nf)) + 1
+    n_src = max(1, m_b - m_a); done = [0]; q = np.array(J["quad"], np.float64) * [w, h]
+    def run(it):
+        F = iter(it); first = next(F, None)
+        if first is None: return []
+        T = PlaneTracker(cv2, first, q); out = [list(q.reshape(-1)) + [1]]
+        for k, rgb in enumerate(F):
+            c, ok = T.step(rgb); out.append(list(c.reshape(-1)) + [1 if ok else 0]); done[0] += 1
+            if done[0] % 6 == 0: say(ev="prog", id=J.get("id"), f=min(0.999, done[0] / n_src), fps=round(done[0] / max(0.01, time.time() - t0), 1))
+        return out
+    say(ev="stage", id=J.get("id"), msg="Following the surface…")
+    fwd = run(frames(ff, file, m_ref / nf, m_b / nf, nf, w, h)); back = []
+    if m_ref > m_a and not J.get("forwardOnly"):
+        B = list(frames(ff, file, m_a / nf, (m_ref + 1) / nf, nf, w, h))[: m_ref - m_a + 1]
+        back = run(B[::-1])[1:][::-1]
+    S = np.array(back + fwd, dtype=np.float64)
+    if not len(S): raise RuntimeError("Couldn't read the video there.")
+    tS = (m_a + (m_ref - m_a - len(back))) / nf + np.arange(len(S)) / nf
+    out = []
+    for qq in a + np.arange(n_tot) / fps:
+        k = (qq - tS[0]) * nf; k0 = int(np.clip(math.floor(k), 0, len(S) - 1)); k1 = min(len(S) - 1, k0 + 1); f = float(np.clip(k - k0, 0, 1))
+        r = S[k0] * (1 - f) + S[k1] * f
+        out.append([round(float(r[i]) / (w if i % 2 == 0 else h), 6) for i in range(8)] + [int(min(S[k0][8], S[k1][8]))])
+    say(ev="plane", id=J.get("id"), fr=out, k_ref=k_ref, W=W, H=H, secs=round(time.time() - t0, 1))
+
+def _blend_look(A, J):
+    """match the picture to the light and colour of the spot it sits on (bg frame + quad 0..1). Gentle: logos keep their identity."""
+    import cv2
+    bg = cv2.imread(J["bg"]); q = np.float32(J["bgq"]).reshape(4, 2)
+    if bg is None: return A
+    h, w = bg.shape[:2]; m = np.zeros((h, w), np.uint8); cv2.fillConvexPoly(m, np.int32(q * [w, h]), 255)
+    if m.sum() < 255 * 50: return A
+    B = cv2.cvtColor(bg, cv2.COLOR_BGR2LAB).astype(np.float32)[m > 0]
+    P = cv2.cvtColor(np.ascontiguousarray(A[..., :3]), cv2.COLOR_BGR2LAB).astype(np.float32); vis = A[..., 3] > 128
+    if vis.sum() < 50: return A
+    pv = P[vis]; mp, sp = pv.mean(0), pv.std(0) + 1e-3; mb, sb = B.mean(0), B.std(0) + 1e-3
+    k = float(J.get("blendAmt", 1.0))
+    gL = 1 + (np.clip(sb[0] / sp[0], 0.6, 1.25) - 1) * 0.35 * k            # contrast a little towards the spot
+    tL = mp[0] + (np.clip(mb[0], mp[0] - 60, mp[0] + 40) - mp[0]) * 0.45 * k   # brightness towards the spot
+    out = P.copy(); out[..., 0] = (P[..., 0] - mp[0]) * gL + tL
+    for c in (1, 2): out[..., c] = P[..., c] + (mb[c] - mp[c]) * 0.22 * k      # a touch of the spot's colour cast
+    out = cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+    return np.dstack([out, A[..., 3]])
+
+def cmd_stickrender(J):
+    """renders the image stuck onto the tracked surface as a see-through clip at sequence size (ProRes 4444 with alpha).
+    J: img (file), W, H (sequence), fps, quads [[x0,y0,..x3,y3] in SEQUENCE pixels per frame, or null = hidden], out,
+       blend (match light/colour: bg = frame file, bgq = quad 0..1 of that frame), mblur (motion blur from the movement)"""
+    import cv2
+    from PIL import Image
+    im = Image.open(J["img"]).convert("RGBA"); A = np.array(im); A = cv2.cvtColor(A, cv2.COLOR_RGBA2BGRA)
+    W, H, fps = int(J["W"]), int(J["H"]), float(J["fps"]); Q = J["quads"]
+    # big pictures are shrunk first (to twice the largest size they appear at): sharper (no shimmering edges) and much faster
+    big = 1.0
+    for q in Q:
+        if q is None: continue
+        p = np.float32(q).reshape(4, 2); big = max(big, *(np.hypot(*(p[(i + 1) % 4] - p[i])) for i in range(4)))
+    ih, iw = A.shape[:2]; f = min(1.0, 2.0 * big / max(iw, ih))
+    if f < 0.98: A = cv2.resize(A, (max(2, int(iw * f)), max(2, int(ih * f))), interpolation=cv2.INTER_AREA)
+    if J.get("blend") and J.get("bg"):
+        try: A = _blend_look(A, J)
+        except Exception as e: say(ev="stage", id=J.get("id"), msg="(colour match skipped: %s)" % e)
+    A = cv2.copyMakeBorder(A, 2, 2, 2, 2, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0))   # soft, clean edges instead of jaggies
+    ih, iw = A.shape[:2]; Af = A.astype(np.float32); Af[..., :3] *= Af[..., 3:4] / 255.0   # premultiplied, so blurred edges don't go dark
+    src = np.float32([[2, 2], [iw - 2, 2], [iw - 2, ih - 2], [2, ih - 2]])
+    out = J["out"]; tmp = out + ".part.mov"; t0 = time.time()
+    enc = subprocess.Popen([J["ffmpeg"], "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "%dx%d" % (W, H), "-r", "%.6f" % fps, "-i", "-",
+                            "-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuva444p10le", "-vendor", "apl0", tmp], stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
+    blank = np.zeros((H, W, 4), np.uint8); n = len(Q); mb = bool(J.get("mblur", True))
+    P = [None if q is None else np.float32(q).reshape(4, 2) for q in Q]
+    def warp(q):
+        M = cv2.getPerspectiveTransform(src, q)
+        return cv2.warpPerspective(Af, M, (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0, 0))
+    for k in range(n):
+        q = P[k]
+        if q is None: fr = blank
+        else:
+            a = P[k - 1] if k > 0 and P[k - 1] is not None else q; b = P[k + 1] if k + 1 < n and P[k + 1] is not None else q
+            move = max(np.abs(q - a).max(), np.abs(b - q).max())
+            S = int(min(9, max(1, np.ceil(move / 2.5)))) if mb else 1      # 180 degree shutter: blur over half the movement around this frame
+            if S == 1: acc = warp(q)
+            else:
+                acc = np.zeros((H, W, 4), np.float32)
+                for j in range(S):
+                    s = -0.25 + 0.5 * j / (S - 1)
+                    acc += warp(q + (q - a) * s if s < 0 else q + (b - q) * s)
+                acc /= S
+            al = acc[..., 3:4]; rgb = np.where(al > 0.5, acc[..., :3] * 255.0 / np.maximum(al, 1e-3), 0)
+            fr = np.dstack([np.clip(rgb, 0, 255), np.clip(al, 0, 255)]).astype(np.uint8)
+        try: enc.stdin.write(fr.tobytes())
+        except Exception: break
+        if k % 10 == 0: say(ev="prog", id=J.get("id"), f=min(0.999, (k + 1) / n), fps=round((k + 1) / max(0.01, time.time() - t0), 1))
+    enc.stdin.close(); enc.wait()
+    if enc.returncode != 0 or not os.path.exists(tmp): raise RuntimeError("Couldn't write the clip: " + enc.stderr.read().decode(errors="ignore")[-200:])
+    os.replace(tmp, out); say(ev="stickrender", id=J.get("id"), out=out, secs=round(time.time() - t0, 1))
+
+# ---------- 3D photo: a still becomes a clip with a camera move (depth from a small AI) ----------
+DEPTH_ID = os.environ.get("AF_DEPTH_MODEL", "depth-anything/Depth-Anything-V2-Small-hf")
+def depth_of(rgb):
+    if os.environ.get("AF_FAKE_DEPTH"):            # tests without the AI: nearer towards the bottom
+        h, w = rgb.shape[:2]; return np.tile(np.linspace(0.1, 0.9, h, dtype=np.float32)[:, None], (1, w))
+    if "depth" not in M:
+        import torch
+        from transformers import pipeline
+        say(ev="stage", msg="Loading the depth AI (the first time it downloads about 100 MB)…")
+        M["depth"] = pipeline(task="depth-estimation", model=DEPTH_ID, device=0 if torch.cuda.is_available() else -1)
+    from PIL import Image
+    r = M["depth"](Image.fromarray(rgb)); d = r["predicted_depth"]
+    d = d.squeeze().float().cpu().numpy() if hasattr(d, "cpu") else np.array(d, np.float32)
+    return d
+
+def cmd_photo3d(J):
+    """J: img (picture file) or file+t (a video frame), W, H, fps, dur, move, strength, out -> H.264 clip at sequence size"""
+    import cv2; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import af_photo3d
+    if J.get("img"):
+        from PIL import Image
+        rgb = np.array(Image.open(J["img"]).convert("RGB"))
+    else:
+        Wv, Hv = probe(J["ffmpeg"], J["file"]); rgb = next(frames(J["ffmpeg"], J["file"], float(J["t"]), float(J["t"]) + 0.2, 30, Wv, Hv), None)
+        if rgb is None: raise RuntimeError("Couldn't read that frame of the video.")
+    say(ev="stage", id=J.get("id"), msg="Working out what's near and far…"); D = depth_of(rgb)
+    W, H, fps, dur = int(J["W"]) // 2 * 2, int(J["H"]) // 2 * 2, float(J["fps"]), float(J["dur"]); out = J["out"]; tmp = out + ".part.mp4"; t0 = time.time()
+    enc = subprocess.Popen([J["ffmpeg"], "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", "%dx%d" % (W, H), "-r", "%.6f" % fps, "-i", "-",
+                            "-c:v", "libx264", "-preset", "fast", "-crf", "15", "-pix_fmt", "yuv420p", "-g", str(max(1, int(round(fps)))), "-bf", "0", "-movflags", "+faststart", tmp],
+                           stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
+    say(ev="stage", id=J.get("id"), msg="Rendering the camera move…")
+    def wr(f): enc.stdin.write(f.tobytes())
+    af_photo3d.render(cv2, rgb, D, W, H, fps, dur, J.get("move", "push"), float(J.get("strength", 1.0)), wr, lambda f: say(ev="prog", id=J.get("id"), f=f, fps=0))
+    enc.stdin.close(); enc.wait()
+    if enc.returncode != 0 or not os.path.exists(tmp): raise RuntimeError("Couldn't write the 3D clip: " + enc.stderr.read().decode(errors="ignore")[-200:])
+    os.replace(tmp, out); say(ev="photo3d", id=J.get("id"), out=out, secs=round(time.time() - t0, 1))
+
+# ---------- Pictures: 4x upscale (Real-ESRGAN, like Upscayl) + background removal (ISNet) ----------
+IMG_MODELS = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "AssetFlow", "voice", "models", "img")
+def _fetch(url, out, label, J):
+    if os.path.exists(out) and os.path.getsize(out) > 1000000: return out
+    import urllib.request
+    os.makedirs(os.path.dirname(out), exist_ok=True); tmp = out + ".part"
+    with urllib.request.urlopen(url, timeout=60) as r, open(tmp, "wb") as fh:
+        tot = int(r.headers.get("Content-Length") or 0); got = 0
+        while True:
+            b = r.read(1 << 20)
+            if not b: break
+            fh.write(b); got += len(b)
+            if tot: say(ev="stage", id=J.get("id"), msg="Downloading the %s AI (one time)… %d%%" % (label, got * 100 // tot))
+    os.replace(tmp, out); return out
+def _imgsess(kind, J):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import af_imgai as A
+    if kind in M: return A, M[kind]
+    if kind == "up":
+        onx = os.path.join(IMG_MODELS, "realesrgan_x4plus.onnx")
+        if not os.path.exists(onx):
+            pth = _fetch(A.ESRGAN_URL, os.path.join(IMG_MODELS, "RealESRGAN_x4plus.pth"), "upscale", J)
+            say(ev="stage", id=J.get("id"), msg="Preparing the upscale AI (one time)…"); A.build_esrgan_onnx(A.load_pth(pth), onx)
+        M[kind] = A.session(onx)
+    else: M[kind] = A.session(_fetch(A.ISNET_URL, os.path.join(IMG_MODELS, "isnet-general-use.onnx"), "background removal", J))
+    return A, M[kind]
+def cmd_imgai(J):
+    """J: op (up | cut | both), img (a picture) or file+t (a video frame), out (.png) -> the new picture"""
+    from PIL import Image
+    t0 = time.time()
+    if J.get("img"): im = Image.open(J["img"]); rgba = np.array(im.convert("RGBA"))
+    else:
+        Wv, Hv = probe(J["ffmpeg"], J["file"]); rgb = next(frames(J["ffmpeg"], J["file"], float(J["t"]), float(J["t"]) + 0.2, 30, Wv, Hv), None)
+        if rgb is None: raise RuntimeError("Couldn't read that frame of the video.")
+        rgba = np.dstack([rgb, np.full(rgb.shape[:2], 255, np.uint8)])
+    op = J.get("op", "up")
+    if op in ("cut", "both"):
+        A, S = _imgsess("cut", J); say(ev="stage", id=J.get("id"), msg="Removing the background…")
+        a = A.cutout(S, rgba[..., :3]); rgba = rgba.copy(); rgba[..., 3] = np.minimum(rgba[..., 3], a)
+    if op in ("up", "both"):
+        A, S = _imgsess("up", J); h, w = rgba.shape[:2]
+        if h * w > 4000 * 4000: raise RuntimeError("That picture is already huge (%dx%d); upscaling it 4x would be %dx%d." % (w, h, w * 4, h * 4))
+        say(ev="stage", id=J.get("id"), msg="Upscaling 4x…")
+        rgba = A.upscale_rgba(S, rgba, prog=lambda f: say(ev="prog", id=J.get("id"), f=f, fps=0))
+        if rgba.shape[2] == 3: rgba = np.dstack([rgba, np.full(rgba.shape[:2], 255, np.uint8)])
+    out = J["out"]; Image.fromarray(rgba, "RGBA").save(out + ".part.png"); os.replace(out + ".part.png", out)
+    say(ev="imgai", id=J.get("id"), out=out, w=int(rgba.shape[1]), h=int(rgba.shape[0]), secs=round(time.time() - t0, 1))
+
+def cmd_behind(J):
+    """Text behind: the subject of a video stretch cut out (see-through everywhere else), to lay on top of a title.
+    J: file, a (seconds in the file), dur (timeline seconds), rate (file frames per second to sample = fps * speed), fps (timeline),
+       box [x0,y0,x1,y1] 0..1 (where the subject is; optional), out (.mov ProRes 4444 with alpha)"""
+    import cv2
+    A, S = _imgsess("cut", J); ff = J["ffmpeg"]; Wv, Hv = probe(ff, J["file"]); fps = float(J["fps"]); rate = float(J.get("rate") or fps)
+    a = float(J["a"]); dur = float(J["dur"]); n = max(1, int(round(dur * fps))); box = J.get("box")
+    x0, y0, x1, y1 = (0, 0, Wv, Hv)
+    if box: x0, y0, x1, y1 = int(box[0] * Wv), int(box[1] * Hv), int(box[2] * Wv), int(box[3] * Hv); x0, y0 = max(0, x0), max(0, y0); x1, y1 = min(Wv, max(x0 + 16, x1)), min(Hv, max(y0 + 16, y1))
+    out = J["out"]; tmp = out + ".part.mov"; t0 = time.time()
+    enc = subprocess.Popen([ff, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgra", "-s", "%dx%d" % (Wv, Hv), "-r", "%.6f" % fps, "-i", "-",
+                            "-c:v", "prores_ks", "-profile:v", "4", "-pix_fmt", "yuva444p10le", "-vendor", "apl0", tmp], stdin=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=NOWIN)
+    prev = None; k = 0; name = S.get_inputs()[0].name
+    for rgb in frames(ff, J["file"], a, a + dur * rate / fps + 1.0 / fps, rate, Wv, Hv):
+        if k >= n: break
+        crop = rgb[y0:y1, x0:x1]; x = cv2.resize(crop, (1024, 1024), interpolation=cv2.INTER_LINEAR).astype(np.float32) / 255.0 - 0.5
+        m = S.run(None, {name: x.transpose(2, 0, 1)[None].astype(np.float32)})[0][0, 0]
+        m = np.clip(m, 0, 1) if m.max() <= 1.0001 and m.min() >= -0.0001 else 1 / (1 + np.exp(-m))      # raw output (no per-frame stretching: that flickers)
+        m = cv2.resize(m, (x1 - x0, y1 - y0), interpolation=cv2.INTER_LINEAR)
+        if prev is not None: m = 0.65 * m + 0.35 * prev                                                    # steadier edges from frame to frame
+        prev = m; al = np.clip((m - 0.5) * 1.8 + 0.5, 0, 1); al = cv2.GaussianBlur(al, (0, 0), 0.8)
+        full = np.zeros((Hv, Wv), np.float32); full[y0:y1, x0:x1] = al
+        fr = np.dstack([rgb[..., ::-1], (full * 255 + 0.5).astype(np.uint8)])
+        try: enc.stdin.write(np.ascontiguousarray(fr).tobytes())
+        except Exception: break
+        k += 1
+        if k % 5 == 0: say(ev="prog", id=J.get("id"), f=min(0.999, k / n), fps=round(k / max(0.01, time.time() - t0), 1))
+    enc.stdin.close(); enc.wait()
+    if k == 0 or enc.returncode != 0 or not os.path.exists(tmp): raise RuntimeError("Couldn't make the cut-out clip: " + enc.stderr.read().decode(errors="ignore")[-200:])
+    os.replace(tmp, out); say(ev="behind", id=J.get("id"), out=out, frames=k, secs=round(time.time() - t0, 1))
+
+def cmd_card(J):
+    """a screenshot as a clean card: rounded corners, optional border, soft shadow (transparent around it). J: img, out, radius (0..0.2), border (px), shadow (0..1)"""
+    from PIL import Image, ImageDraw, ImageFilter
+    im = Image.open(J["img"]).convert("RGBA"); w, h = im.size; r = int(min(w, h) * float(J.get("radius", 0.05))); bd = int(J.get("border", 0)); sh = float(J.get("shadow", 0.6))
+    if bd > 0: c = Image.new("RGBA", (w + bd * 2, h + bd * 2), (255, 255, 255, 255)); c.paste(im, (bd, bd), im); im = c; w, h = im.size; r += bd
+    m = Image.new("L", (w, h), 0); ImageDraw.Draw(m).rounded_rectangle([0, 0, w - 1, h - 1], radius=r, fill=255)
+    a = np.minimum(np.array(im)[..., 3], np.array(m)); im.putalpha(Image.fromarray(a))
+    pad = int(max(w, h) * 0.08) if sh > 0 else 0; W2, H2 = w + pad * 2, h + pad * 2; out = Image.new("RGBA", (W2, H2), (0, 0, 0, 0))
+    if sh > 0:
+        s = Image.new("RGBA", (W2, H2), (0, 0, 0, 0)); s.paste(Image.new("RGBA", (w, h), (0, 0, 0, int(170 * sh))), (pad, pad + int(pad * 0.35)), Image.fromarray(a))
+        out = Image.alpha_composite(out, s.filter(ImageFilter.GaussianBlur(pad * 0.45)))
+    out.alpha_composite(im, (pad, pad)); out.save(J["out"] + ".part.png"); os.replace(J["out"] + ".part.png", J["out"])
+    say(ev="card", id=J.get("id"), out=J["out"], w=W2, h=H2, factor=(w) / max(1, w - bd * 2))   # how much bigger the picture part got (the border), for keeping its size
+
 def main():
     say(ev="ready")
     for line in sys.stdin:
@@ -451,7 +683,7 @@ def main():
         try: J = json.loads(line)
         except Exception: continue
         if J.get("cmd") == "quit": break
-        try: {"frame": cmd_frame, "preview": cmd_preview, "track": cmd_track, "probe": cmd_probe, "calib": cmd_calib, "diffbox": cmd_diffbox, "blur": cmd_blur, "captions": cmd_captions}[J["cmd"]](J)
+        try: {"frame": cmd_frame, "preview": cmd_preview, "track": cmd_track, "probe": cmd_probe, "calib": cmd_calib, "diffbox": cmd_diffbox, "blur": cmd_blur, "captions": cmd_captions, "plane": cmd_plane, "stickrender": cmd_stickrender, "photo3d": cmd_photo3d, "behind": cmd_behind, "card": cmd_card, "imgai": cmd_imgai}[J["cmd"]](J)
         except Exception as e: say(ev="error", id=J.get("id"), msg=str(e), tb=traceback.format_exc()[-1200:])
 
 if __name__ == "__main__":
