@@ -1,5 +1,5 @@
 {
- "v": 87,
+ "v": 92,
  "files": [
   "CSXS/manifest.xml",
   "af_apply.ps1",
@@ -32,6 +32,7 @@
   "js/af_ease.js",
   "js/af_ease.jsx",
   "js/af_ease_bz.js",
+  "js/af_easy.js",
   "js/af_edit.js",
   "js/af_edit.jsx",
   "js/af_fast.js",

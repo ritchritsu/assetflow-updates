@@ -7,5 +7,5 @@ let done = false;
 window._afInterLoad = function(){ if (done) return; done = true; const st = document.createElement("style"); st.id = "af-inter-font";
   st.textContent = '@font-face{font-family:"AF Inter";font-style:normal;font-weight:400 700;font-display:block;src:url(' + SRC + ') format("woff2")}';
   (document.head || document.documentElement).appendChild(st); };
-try { if (/^(studio|classicpro|rose)$/.test(localStorage.getItem("af_theme") || "")) window._afInterLoad(); } catch (e) {}
+try { if (/^(studio|classicpro|rose|aurora)$/.test(localStorage.getItem("af_theme") || "")) window._afInterLoad(); } catch (e) {}
 })();
