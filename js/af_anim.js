@@ -75,7 +75,7 @@ const CAM = [
 const E_ = (dn, m, P) => ({ dn, m, p: Object.entries(P).map(([n, v]) => v && v.c ? { n, c: v.c } : { n, v }) });
 const HLS = (h, l, s) => E_("Color Balance (HLS)", "AE.ADBE Color Balance (HLS)", { Hue: h, Lightness: l, Saturation: s }), BC = (b, c) => E_("Brightness & Contrast", "AE.ADBE Brightness & Contrast 2", { Brightness: b, Contrast: c });
 const NOISE = a => E_("Noise", "AE.ADBE Noise2", { "Amount of Noise": a }), BW = E_("Black & White", "AE.ADBE Black & White", {});
-const SHADOW = (op, dist, soft) => E_("Drop Shadow", "AE.ADBE Drop Shadow", { Opacity: op, Direction: 135, Distance: dist, Softness: soft }), GLOW = (size, bright, col, fade) => E_("Alpha Glow", "AE.ADBE Alpha Glow", { Glow: size, Brightness: bright, "Start Color": { c: col }, "Fade Out": fade });
+const SHADOW = (op, dist, soft) => E_("Drop Shadow", "AE.ADBE Drop Shadow", { Opacity: Math.round(op * 2.55 * 100) / 100, Direction: 135, Distance: dist, Softness: soft }), GLOW = (size, bright, col, fade) => E_("Alpha Glow", "AE.ADBE Alpha Glow", { Glow: size, Brightness: bright, "Start Color": { c: col }, "Fade Out": fade });
 const STROBE = (blend, dur, per) => E_("Strobe Light", "AE.ADBE Strobe", { "Blend With Original": blend, "Strobe Duration (secs)": dur, "Strobe Period (secs)": per });
 const LOOKS = [
   ["vintage", "Vintage", "Retro", [HLS(-6, 0, -40), BC(4, 14), NOISE(10)], "sepia(.45) saturate(.75) contrast(1.1)", ""],
@@ -134,10 +134,15 @@ function css(name, T, smooth, look){
 const DEF_DIR = "F:\\EDITING ASSETS\\ASSETS\\PRPRO PRESETS\\prfpsets";
 let LIB = null, libErr = "", mineQ = LS.get("afa_q", ""), mineB = LS.get("afa_b", ""), mineN = 120;
 function libSig(dir){ try { return fs.readdirSync(dir).filter(f => /\.(prfpset|xml)$/i.test(f) && !f.startsWith("._")).map(f => { const q = fs.statSync(path.join(dir, f)); return f + ":" + q.size + ":" + Math.round(q.mtimeMs); }).join("|"); } catch (e) { return null; } }
+/* just the preset names, for the search list: a small file next to the big cache, so listing them doesn't read 20 MB and stat every preset */
+const namesFile = () => path.join(extDir(), "af_presets_names.json");
+function saveNames(dir){ try { const n = (LIB || []).map(p => p.n), f = namesFile(); let old = ""; try { old = fs.readFileSync(f, "utf8"); } catch (e) {} const t = JSON.stringify({ dir, n }); if (t !== old) fs.writeFileSync(f, t); } catch (e) {} }
+function libNames(){ const dir = LS.get("afa_pdir", DEF_DIR); try { const j = JSON.parse(fs.readFileSync(namesFile(), "utf8")); if (j.dir === dir && Array.isArray(j.n)) return j.n; } catch (e) {}
+  try { loadLib(); } catch (e) {} return (LIB || []).map(p => p.n); }
 function loadLib(){ const dir = LS.get("afa_pdir", DEF_DIR), sig = libSig(dir), cf = path.join(extDir(), "af_presets_cache.json");
   if (sig == null) { LIB = []; libErr = "Can't open your presets folder: " + dir; return; }
-  try { const C = JSON.parse(fs.readFileSync(cf, "utf8")); if (C.dir === dir && C.sig === sig) { LIB = C.L; libErr = ""; return; } } catch (e) {}
-  try { LIB = require(path.join(extDir(), "js", "af_presets.js")).scan(dir); libErr = ""; try { fs.writeFileSync(cf, JSON.stringify({ dir, sig, L: LIB })); } catch (e) {} } catch (e) { LIB = []; libErr = "Couldn't read the presets: " + e.message; } }
+  try { const C = JSON.parse(fs.readFileSync(cf, "utf8")); if (C.dir === dir && C.sig === sig && C.v === 4) { LIB = C.L; libErr = ""; saveNames(dir); return; } } catch (e) {}
+  try { LIB = require(path.join(extDir(), "js", "af_presets.js")).scan(dir); libErr = ""; try { fs.writeFileSync(cf, JSON.stringify({ v: 4, dir, sig, L: LIB })); } catch (e) {} saveNames(dir); } catch (e) { LIB = []; libErr = "Couldn't read the presets: " + e.message; } }
 /* the movement a preset makes (Transform / Motion / Opacity keys), turned into preview keys */
 function prevOf(p){ const T = [], mv = p.fx.filter(f => /Geometry2|Motion|Opacity|Basic 3D/.test(f.m) || /^(Transform|Motion|Opacity|Basic 3D)$/.test(f.dn));
   let lo = 1e9, hi = -1e9; mv.forEach(f => f.p.forEach(x => (x.k || []).forEach(k => { lo = Math.min(lo, k[0]); hi = Math.max(hi, k[0]); })));
@@ -180,16 +185,24 @@ const seen = new IntersectionObserver(E => { E.forEach(e => { const c = e.target
   if (!visQ) visQ = requestAnimationFrame(() => { visQ = 0; for (const c of VIS) { if (PLAY.size >= MAXP) break; if (c.isConnected && !PLAY.has(c) && c._play) c._play(); } }); }, { root: null, rootMargin: "60px" });
 const watch = c => { try { seen.observe(c); } catch (e) { c.classList.add("play"); } };
 const pkey = p => p._k || (p._k = p.n.trim().toLowerCase() + "|" + p.ty + "|" + JSON.stringify(p.fx));   // computed once per preset, not on every keystroke
-function mine(G){ if (!LIB) { G.innerHTML = '<div class="afa-where">Reading your presets…</div>'; if (Pn.classList.contains("open")) setTimeout(() => { loadLib(); grid(); }, 30); return; }   // read only once the page is opened (keeps AssetFlow's start-up fast)
+/* what this Premiere offers for applying real presets (script commands, Premiere's panels as Windows sees them, your shortcuts): saved to _probe */
+function probe(why, name){ const dir = path.join(extDir(), "_probe"); try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+  return call("afa_probe").then(o => JSON.stringify(o), e => JSON.stringify({ err: e.message })).then(q => { try { fs.writeFileSync(path.join(dir, "qe.json"), q); } catch (e) {}
+    return new Promise(res => require("child_process").execFile("powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", path.join(extDir(), "af_probe.ps1"), dir, name || ""], { windowsHide: true, timeout: 120000 }, err => {
+      try { fs.appendFileSync(path.join(extDir(), "af_errors.log"), new Date().toISOString() + " preset probe (" + why + "): " + (err ? err.message : "saved to _probe") + "\n"); } catch (e) {} res(!err); })); }); }
+function mine(G){ if (!LIB) { G.innerHTML = '<div class="afa-where" style="grid-column:1/-1">Reading your presets…</div>'; if (Pn.classList.contains("open")) setTimeout(() => { loadLib(); grid(); }, 30); return; }   // read only once the page is opened (keeps AssetFlow's start-up fast)
   if (!LIB._d) { const u = new Set(); LIB = LIB.filter(p => { const k = pkey(p); if (u.has(k)) return false; u.add(k); return true; }); LIB._d = 1; }   // same preset in several packs: once
   const bundles = [...new Set(LIB.map(p => p.b.split(" / ")[0]))].sort((a, b) => a.localeCompare(b));
   const uniq = new Set(), dedup = p => { const k = pkey(p); if (uniq.has(k)) return false; uniq.add(k); return true; };
   const words = mineQ.toLowerCase().split(/\s+/).filter(Boolean).map(w => new RegExp("(^|[^a-z0-9])" + w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))), F = LIB.filter(p => dedup(p) && (!mineB || p.b.split(" / ")[0] === mineB) && words.every(w => w.test((p.n + " " + p.b).toLowerCase())));
   { const T = $("afa-tabs"); if (T && !T._ro && window.ResizeObserver) { T._ro = new ResizeObserver(() => Pn.style.setProperty("--afa-th", (T.offsetHeight + 6) + "px")); T._ro.observe(T); } }   /* tabs and the search row stay in view while scrolling */
-  const top = el("div", "afa-mtop", '<input id="afa-mq" placeholder="Search ' + LIB.length + ' presets (e.g. zoom, shake, glitch, out)" value="' + mineQ.replace(/"/g, "&quot;") + '"><select id="afa-mb"><option value="">All packs</option>' + bundles.map(b => '<option' + (b === mineB ? " selected" : "") + ">" + b.replace(/</g, "&lt;") + "</option>").join("") + '</select><button id="afa-mdir" title="Choose your presets folder">Folder…</button>');
+  const top = el("div", "afa-mtop", '<input id="afa-mq" placeholder="Search ' + LIB.length + ' presets (e.g. zoom, shake, glitch, out)" value="' + mineQ.replace(/"/g, "&quot;") + '"><select id="afa-mb"><option value="">All packs</option>' + bundles.map(b => '<option' + (b === mineB ? " selected" : "") + ">" + b.replace(/</g, "&lt;") + "</option>").join("") + '</select><button id="afa-mdir" title="Choose your presets folder">Folder…</button><label class="afa-exact" title="When the real preset can\u2019t be put on, AssetFlow copies it. On: the copy moves exactly like the preset (a key on each frame where it eases). Off: just the preset\u2019s keys, with Premiere\u2019s own ease."><input type="checkbox" id="afa-mexact"' + (LS.get("afa_exact", "1") === "1" ? " checked" : "") + '> Exact ease</label><label class="afa-exact" title="Premiere won\u2019t let plugins rename an effect, so AssetFlow puts a clip marker with the preset\u2019s name over its keyframes (you see it on the clip and in Effect Controls)."><input type="checkbox" id="afa-mmark"' + (LS.get("afa_mark", "1") === "1" ? " checked" : "") + '> Name marker</label><button id="afa-mprobe" title="One-off check: copy a preset\u2019s effect in Effect Controls (Ctrl+C), select that clip, then click">Check…</button>');
   G.parentNode.insertBefore(top, G);
   top.querySelector("#afa-mq").oninput = function(){ mineQ = this.value; LS.set("afa_q", mineQ); mineN = 120; clearTimeout(mine.t); mine.t = setTimeout(() => { const f = document.activeElement === this; grid(); if (f) { const q = $("afa-mq"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 150); };
   top.querySelector("#afa-mb").onchange = function(){ mineB = this.value; LS.set("afa_b", mineB); mineN = 120; grid(); };
+  top.querySelector("#afa-mmark").onchange = function(){ LS.set("afa_mark", this.checked ? "1" : "0"); };
+  top.querySelector("#afa-mexact").onchange = function(){ LS.set("afa_exact", this.checked ? "1" : "0"); };
+  top.querySelector("#afa-mprobe").onclick = function(){ const B = this; B.disabled = true; B.textContent = "Checking…"; probe("button", "").then(ok => { B.disabled = false; B.textContent = ok ? "Checked ✓" : "Check failed"; }); };
   top.querySelector("#afa-mdir").onclick = () => { try { const r = window.cep.fs.showOpenDialogEx(false, true, "Your presets folder", LS.get("afa_pdir", DEF_DIR)); if (r && r.data && r.data[0]) { LS.set("afa_pdir", r.data[0].replace(/^file:\/\//, "")); LIB = null; grid(); } } catch (e) {} };
   $("afa-where").textContent = libErr || (F.length + " of " + LIB.length + " presets · each one goes where it was made for: start, end, or across the whole clip");
   const card = (p, i) => { const id = "m" + LIB.indexOf(p), pv = prevOf(p), fxs = [...new Set(p.fx.map(f => f.dn))].join(" + ");
@@ -298,7 +311,7 @@ document.head.appendChild(el("style", null,
   ".afa-bar{position:sticky;bottom:0;margin:12px -14px -90px;padding:10px 14px;background:rgba(18,18,18,.96);border-top:1px solid rgba(255,255,255,.08);display:flex;flex-direction:column;gap:6px}" +
   ".afa-row{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text2,#bbb)}.afa-row>span:first-child{min-width:62px}.afa-row input[type=range]{flex:1}.afa-row b{min-width:40px;text-align:right;font-weight:500;color:#eee}" +
   ".afa-go{border:0;border-radius:8px;background:var(--accent,#0a84ff);color:#fff;font-size:12px;font-weight:600;padding:9px;cursor:pointer}.afa-go:disabled{opacity:.5}.afa-st{font-size:11px;color:var(--text2,#aaa);min-height:14px}" +
-  ".afa-mtop{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.afa-mtop input{flex:1 1 130px;min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:8px;color:#eee;font-size:11.5px;padding:7px 9px;outline:none}.afa-mtop input:focus{border-color:var(--accent,#0a84ff)}.afa-mtop select{flex:1 1 80px;max-width:140px;min-height:28px;background:#262626;color:#ddd;border:1px solid rgba(255,255,255,.14);border-radius:8px;font-size:11px}.afa-mtop button{min-height:28px;background:transparent;border:1px solid rgba(255,255,255,.14);color:#bbb;border-radius:8px;font-size:11px;padding:0 9px;cursor:pointer}" +
+  ".afa-exact{display:flex;align-items:center;gap:4px;font-size:11px;color:var(--text2,#bbb);white-space:nowrap}.afa-exact input{flex:none!important;margin:0}.afa-mtop{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.afa-mtop input{flex:1 1 130px;min-width:0;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:8px;color:#eee;font-size:11.5px;padding:7px 9px;outline:none}.afa-mtop input:focus{border-color:var(--accent,#0a84ff)}.afa-mtop select{flex:1 1 80px;max-width:140px;min-height:28px;background:#262626;color:#ddd;border:1px solid rgba(255,255,255,.14);border-radius:8px;font-size:11px}.afa-mtop button{min-height:28px;background:transparent;border:1px solid rgba(255,255,255,.14);color:#bbb;border-radius:8px;font-size:11px;padding:0 9px;cursor:pointer}" +
   ".afa-stage{position:relative}.afa-fxn{position:absolute;left:4px;right:4px;bottom:3px;font-size:9px;color:rgba(200,215,235,.75);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.afa-nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.afa-more{grid-column:1/-1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);color:#ccc;border-radius:8px;padding:8px;font-size:11px;cursor:pointer}" +
   ".afa-srow{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text2,#bbb)}.afa-sndt{color:var(--text3,#888);font-size:10.5px}.afa-link{margin-left:auto;background:transparent;border:0;color:var(--accent,#0a84ff);font-size:11px;cursor:pointer;padding:0}" +
   ".afa-sbox{display:none;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:8px;font-size:11px;color:#bbb}.afa-sbox.open{display:block}.afa-sbox .r{display:flex;align-items:center;gap:8px;margin:3px 0}.afa-sbox .r b{min-width:86px;font-weight:500;color:#ddd}.afa-sbox .r span{color:#888;flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.afa-sbox button{background:transparent;border:1px solid rgba(255,255,255,.14);color:#ccc;border-radius:6px;font-size:10.5px;padding:2px 8px;cursor:pointer}" +
@@ -330,7 +343,7 @@ function tabs(){ $("afa-tabs").innerHTML = CATS.map(([k, n]) => '<button data-k=
   $("afa-tabs").querySelectorAll("button").forEach(b => b.onclick = () => { cat = b.dataset.k; LS.set("afa_cat", cat); pick = null; durOver = null; tabs(); grid(); }); }
 /* your own presets are already in Premiere's Effects panel, so those are preview + copy the name (a native drag is instant and one Ctrl+Z);
    AssetFlow's own animations and looks only exist here, so those keep Apply */
-const HELP = { mine: "Your Premiere presets, playing so you can see them. Click one to copy its name, paste it into the Effects panel search (Ctrl+V) and drag it onto your clip.",
+const HELP = { mine: "Your Premiere presets, playing so you can see them. Double-click one (or Apply) to put it on the selected clips. Settings \u203a Custom presets picks how.",
   fx: "Looks built from Premiere's own effects. Select clips, then double-click a look (or click it and press Apply). Stack as many as you like.",
   "": "AssetFlow's own animations. Select clips, then double-click one (or click it, adjust it below and press Apply). Each goes on as its own Transform, so you can stack them and take one off later." };
 function grid(){ const C = CATS.find(c => c[0] === cat), str = +$("afa-str").value, smooth = ease === 5; $("afa-where").textContent = "Applies at: " + C[2].toLowerCase();
@@ -383,19 +396,51 @@ async function onClip(){ const B = $("afa-on"); try { const r = await call("afa_
    (native drag and drop is instant and is a single Ctrl+Z; applying from a script is many small steps) */
 function copyName(n){ let ok = false; try { const t = document.createElement("textarea"); t.value = n; t.style.position = "fixed"; t.style.opacity = "0"; document.body.appendChild(t); t.select(); ok = document.execCommand("copy"); t.remove(); } catch (e) {}
   st((ok ? "📋 Copied “" + n + "”" : "“" + n + "”") + " — paste it into the Effects panel search (Ctrl+V), then drag it onto your clip."); }
+/* the real preset, named and with its own easing: AssetFlow does what you'd do by hand in Premiere's Effects panel
+   (search the name, double-click it), then checks in Premiere that it landed. Anything else -> the copy below. */
+function realApply(p){ return new Promise(async res => { const t0 = Date.now(), dir = path.join(extDir(), "_probe"); let snap;
+  if (LS.get("afa_real", "0") !== "1" || !/^win/.test(process.platform)) return res({ ok: false, why: "off" });
+  try { snap = await call("afa_snap"); } catch (e) { return res({ ok: false, why: e.message }); }
+  if (!snap.n) return res({ ok: false, why: "no clips selected" });
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+  try { const a = document.activeElement; if (a && a.blur) a.blur(); } catch (e) {}   /* keys must reach Premiere, not a text box here */
+  require("child_process").execFile("powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", path.join(extDir(), "af_apply.ps1"), p.n, dir], { windowsHide: true, timeout: 30000 }, async (err, out) => {
+    let r; try { r = JSON.parse(String(out).trim().split(/\r?\n/).pop()); } catch (e) { r = { ok: false, why: err ? err.message : "no answer: " + String(out).slice(0, 120) }; }
+    if (r.ok) { await new Promise(w => setTimeout(w, 500)); let v = null;
+      for (let i = 0; i < 4 && !(v && v.good); i++) { try { v = await call("afa_check", { n: p.n, dn: [...new Set(p.fx.map(f => f.dn))], snap: snap.c }); } catch (e) { v = { err: e.message }; } if (!(v && v.good)) await new Promise(w => setTimeout(w, 400)); }
+      r.check = v; if (v && v.wrong && !v.good) { try { await call("afa_undo"); } catch (e) {} r.undone = 1; }
+      r.ok = !!(v && v.good); r.all = !!(v && v.good >= snap.n); if (!r.ok) r.why = "didn't land: " + JSON.stringify(v); }
+    r.ms = Date.now() - t0; try { window._afBootLog && _afBootLog("real preset " + p.n + ": " + JSON.stringify(r).slice(0, 600)); } catch (e) {}
+    res(r); }); }); }
+/* setting "When I pick a custom preset": find = type its name into Premiere's Effects panel search (keyboard only), you drag it on */
+function findInEffects(p){ return new Promise(res => { try { const a = document.activeElement; if (a && a.blur) a.blur(); } catch (e) {}
+  const t0 = Date.now(); require("child_process").execFile("powershell.exe", ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", path.join(extDir(), "af_apply.ps1"), p.n, "", "find"], { windowsHide: true, timeout: 20000 }, (err, out) => {
+    let r; try { r = JSON.parse(String(out).trim().split(/\r?\n/).pop()); } catch (e) { r = { ok: false, why: err ? err.message : "no answer" }; }
+    try { window._afBootLog && _afBootLog("find preset " + p.n + ": " + JSON.stringify(r).slice(0, 300) + " " + (Date.now() - t0) + "ms"); } catch (e) {} res(r); }); }); }
+function settingsRow(){ const body = document.querySelector("#settings-panel .settings-body"); if (!body || document.getElementById("afa-pmode")) return !!body;
+  const sec = el("div", "setting-section", '<div class="section-title">Custom presets</div><div class="setting-row"><label class="setting-label">When I pick a custom preset (Animate \u203a My presets, or Ctrl+Space)</label><select class="setting-input" id="afa-pmode"><option value="copy">Apply AssetFlow\u2019s copy</option><option value="find">Find it in the Effects panel (I drag it on)</option></select></div><div class="toggle-row"><span class="toggle-label">Show AssetFlow\u2019s own animations and presets in Ctrl+Space</span><div class="toggle" id="afq-own"></div></div><span class="setting-hint">Off: Ctrl+Space lists only Premiere\u2019s own effects, transitions and commands.</span>');
+  body.insertBefore(sec, body.children[1] || null); const S = sec.querySelector("select"); S.value = LS.get("afa_pmode", "copy"); S.onchange = () => LS.set("afa_pmode", S.value);
+  const O = sec.querySelector("#afq-own"); O.classList.toggle("on", LS.get("afq_own", "0") === "1"); O.onclick = () => { O.classList.toggle("on"); LS.set("afq_own", O.classList.contains("on") ? "1" : "0"); try { window._afQuick && window._afQuick.writeCmdList && window._afQuick.writeCmdList(); } catch (e) {} }; return true; }
+{ let n = 0; const t = setInterval(() => { if (settingsRow() || ++n > 60) clearInterval(t); }, 500); }
 let busy = false;
 async function apply(){ if (busy) return; if (!pick) { st("Pick an animation first."); return; } busy = true; $("afa-go").disabled = true;
   if (pick.look) { try { const L = pick.look, r = await call("afa_preset", { fx: L[3], ty: 0, d: 1, tag: newTag(L[1]) }); addLed(r.wins, L[1]);
       st(r.missing.length ? "⚠ " + L[1] + ": Premiere doesn't have " + r.missing.join(", ") + " here." : "✓ " + L[1] + " on " + r.done + " clip" + (r.done > 1 ? "s" : "") + ". Applying it again changes it instead of adding another copy.");
       try { window._afBootLog && _afBootLog("look " + L[0] + " " + r.done + " miss " + r.missing.join("|") + " err " + (r.err || "-") + " np " + (r.np || "-")); } catch (e) {} }
     catch (e) { st("⚠ " + e.message); } finally { busy = false; $("afa-go").disabled = false; onClip(); } return; }
-  if (pick.mine) { try { const p = pick.mine, r = await call("afa_preset", { fx: p.fx, ty: p.ty, d: p.d, tag: newTag(p.n) }); addLed(r.wins, p.n);
+  if (pick.mine) { try { const p = pick.mine;
+      if (LS.get("afa_pmode", "copy") === "find" && /^win/.test(process.platform)) { st("Finding " + p.n + " in the Effects panel\u2026"); const F = await findInEffects(p);
+        st(F.ok ? "\u2713 " + p.n + " is in the Effects panel search: drag it onto your clip (or onto Effect Controls)." : "\u26a0 Couldn't type it into the Effects panel (" + String(F.why || "").slice(0, 90) + "). Settings \u203a Custom presets switches back to AssetFlow's copy."); return; }
+      st("Putting on " + p.n + " through Premiere\u2019s Effects panel\u2026"); const R = await realApply(p);
+      if (R.ok) { st("\u2713 " + p.n + " (the real preset) on " + R.check.good + " clip" + (R.check.good > 1 ? "s" : "") + (R.all ? "" : ". Some selected clips didn't take it: select one clip at a time") + ". Ctrl+Z to undo."); return; }
+      const r = await call("afa_preset", { fx: p.fx, ty: p.ty, d: p.d, tag: newTag(p.n), n: p.n, exact: LS.get("afa_exact", "1") === "1", mark: LS.get("afa_mark", "1") === "1" }); addLed(r.wins, p.n);
       const pv = prevOf(p), Tsec = pv ? pv.T.map(t => ({ p: t.p, k: t.k.map(([f, v]) => [pv.lo + f * pv.span, v]) })) : [];
       const starts = (r.spans || []).map(([s0, e0]) => p.ty === 2 ? e0 - p.d : p.ty === 0 && p.d > 0 ? s0 : s0), scale = (r.spans || []).map(([s0, e0]) => p.ty === 0 && p.d > 0 ? (e0 - s0) / p.d : 1);
       let sn = ""; if (Tsec.length && starts.length) { const sc = scale[0] || 1; sn = await addSounds(Tsec.map(t => ({ p: t.p, k: t.k.map(([tt, v]) => [tt * sc, v]) })), starts); }
       const animated = p.fx.some(f => f.p.some(x => x.k && x.k.length > 1)), bad = animated && !r.keys;
       st(bad ? "⚠ The effect went on but Premiere didn't take its keyframes" + (r.err ? " (" + r.err + ")" : r.np ? " (" + r.np.slice(0, 120) + ")" : "") + ". Send me this message." :
-        "✓ " + p.n + " on " + r.done + " clip" + (r.done > 1 ? "s" : "") + (r.missing.length ? ". Not available here: " + r.missing.join(", ") : "") + "." + sn + " Ctrl+Z to undo."); try { window._afBootLog && _afBootLog("preset " + p.n + " " + r.done + " keys " + r.keys + " miss " + r.missing.join("|") + " err " + (r.err || "-") + " np " + (r.np || "-")); } catch (e) {} }
+        "✓ " + p.n + " on " + r.done + " clip" + (r.done > 1 ? "s" : "") + (r.missing.length ? ". Not available here: " + r.missing.join(", ") : "") + "." + sn + " Ctrl+Z to undo." + (R.why && R.why !== "off" ? " (Copied, not the real preset: " + String(R.why).slice(0, 90) + ")" : ""));
+      try { window._afBootLog && _afBootLog("preset " + p.n + " " + r.done + " keys " + r.keys + " miss " + r.missing.join("|") + " err " + (r.err || "-") + " np " + (r.np || "-") + " nm " + (r.nm || "-")); } catch (e) {} }
     catch (e) { st("⚠ " + e.message); } finally { busy = false; $("afa-go").disabled = false; onClip(); } return; }
   try { const dur = durOf(), tr = shape(pick[3], dur, +$("afa-str").value), r = await call("afa_layer", { tracks: tr, at: AT[cat], dur, ease, tag: newTag(pick[1]), blur: true, loop: AT[cat] === "all" }); addLed(r.wins, pick[1]);
     const sn = r.done ? await addSounds(tr, r.at || []) : "";
@@ -420,10 +465,12 @@ tabs(); grid();
 /* the command bar (and other tabs) can list and run everything here */
 function cmdItems(){ const R = []; CATS.forEach(([k, n, d, L]) => (L || []).forEach(A => R.push({ id: "anim:" + k + ":" + A[0], name: A[1], group: "Animate · " + n })));
   LOOKS.forEach(L => R.push({ id: "look:" + L[0], name: L[1], group: "Effects · " + L[2] }));
-  try { if (!LIB) loadLib(); } catch (e) {} (LIB || []).forEach(p => R.push({ id: "mine:" + p.n, name: p.n, group: "My presets" }));
+  (LIB ? LIB.map(p => p.n) : libNames()).forEach(n => R.push({ id: "mine:" + n, name: n, group: "My presets" }));
+  R.push({ id: "cap:preset", name: "Capture preset (after Ctrl+C on an effect in Effect Controls)", group: "My presets" });
   return R; }
 async function runCmd(id){ const i = id.indexOf(":"), kind = id.slice(0, i), rest = id.slice(i + 1); const keep = [cat, pick, durOver];
   try {
+    if (kind === "cap") { const ok = await probe("capture", ""); return ok ? "\u2713 Captured. Tell Claude it's done." : "\u26a0 Capture failed"; }
     if (kind === "anim") { const j = rest.indexOf(":"), k = rest.slice(0, j), a = rest.slice(j + 1), C = CATS.find(c => c[0] === k), A = C && C[3].find(x => x[0] === a); if (!A) throw new Error("Not in Animate any more: " + id); cat = k; pick = A; durOver = null; }
     else if (kind === "look") { const L = LOOKS.find(x => x[0] === rest); if (!L) throw new Error("Not in Effects any more: " + rest); pick = { look: L, 1: L[1] }; }
     else if (kind === "mine") { if (!LIB) loadLib(); const p = (LIB || []).find(x => x.n === rest); if (!p) throw new Error("Preset not found: " + rest); pick = { mine: p, 1: p.n }; }

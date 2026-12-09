@@ -297,6 +297,118 @@ $("aft-sfxgo").onclick = async () => { const o = $("aft-sfxout"), b = $("aft-sfx
     o.textContent = "✓ " + p.placed + " sound effects on A" + p.track + ". Mute or delete that track to remove them."; blog("sfx " + p.placed); }
   catch (e) { o.textContent = "⚠ " + e.message; } finally { b.disabled = false; } };
 
+/* ---------- Zoom on loud moments ---------- */
+/* listens to the selected clips' own sound, finds the moments that suddenly get loud (shouts, hits, explosions) and puts a quick
+   punch-in zoom on each, in the clip's one AssetFlow Transform (so it lives alongside your other zooms and moves). */
+window._afTools.card("aft-loud",
+  '<div class="aft-t">Zoom on loud moments</div><div class="aft-p">Select video clips. AssetFlow listens to their sound and punches in on each moment that suddenly gets loud (a shout, a hit, an explosion). Each zoom only touches its own second, so your other zooms stay.</div>' +
+  '<div class="aft-row"><span>Find</span><select id="aft-ldsens"><option value="14">Only the biggest moments</option><option value="10" selected>Loud moments</option><option value="7">More moments</option></select></div>' +
+  '<div class="aft-row"><span>Zoom</span><select id="aft-ldz"><option value="110">Small (110%)</option><option value="118" selected>Medium (118%)</option><option value="130">Big (130%)</option></select><span>at least</span><input type="number" id="aft-ldgap" value="3" min="1" step="0.5" style="width:50px"><span>s apart</span></div>' +
+  '<div class="aft-row"><button class="aft-btn" id="aft-ldgo">Zoom on loud moments</button><button class="aft-btn g" id="aft-ldundo" style="display:none">↶ Undo</button></div><div class="aft-out" id="aft-ldout"></div>');
+/* loudness every 50 ms (dB) -> the moments where it jumps up: [{t (s from the start), db}] */
+function loudMoments(db, step, sens, gap){
+  const n = db.length; if (!n) return [];
+  const sorted = db.filter(v => v > -90).sort((a, b) => a - b); if (!sorted.length) return [];
+  const base = sorted[Math.floor(sorted.length * 0.5)], floor = Math.max(base + sens, -35), jump = Math.max(6, sens - 2);
+  const back = Math.round(0.6 / step), win = Math.round(0.35 / step), C = [];
+  for (let i = 1; i < n; i++) { if (db[i] < floor) continue;
+    let lo = Infinity; for (let k = Math.max(0, i - back); k < i; k++) lo = Math.min(lo, db[k]);
+    if (db[i] - lo < jump) continue;   // must jump up, not just stay loud
+    let peak = true; for (let k = Math.max(0, i - win); k <= Math.min(n - 1, i + win); k++) if (db[k] > db[i]) { peak = false; break; }
+    if (!peak) continue; let on = i; while (on > 0 && i - on < win && db[on - 1] >= db[i] - 6) on--;   // the zoom lands where the sound starts, not at its loudest
+    C.push({ t: on * step, db: db[i] }); }
+  C.sort((a, b) => b.db - a.db); const out = [];
+  for (const c of C) if (out.every(o => Math.abs(o.t - c.t) >= gap)) out.push(c);
+  return out.sort((a, b) => a.t - b.t); }
+window._afTools.loudMoments = loudMoments;
+function clipLoudness(file, from, dur){ return new Promise(res => {
+  const ff = fs.existsSync(path.join(extDir(), "ffmpeg.exe")) ? path.join(extDir(), "ffmpeg.exe") : "ffmpeg", B = [];
+  let p; try { p = cp.spawn(ff, ["-v", "error", "-ss", String(Math.max(0, from)), "-t", String(dur), "-i", file, "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "-"], { windowsHide: true }); } catch (e) { return res(null); }
+  p.stdout.on("data", d => B.push(d)); p.on("error", () => res(null));
+  p.on("close", () => { const b = Buffer.concat(B), n = b.length >> 1, W = 200, db = [];   // 200 samples = 50 ms
+    for (let i = 0; i + W <= n; i += W) { let e = 0; for (let k = i; k < i + W; k++) { const v = b.readInt16LE(k * 2) / 32768; e += v * v; } db.push(10 * Math.log10(e / W + 1e-10)); }
+    res(db); }); }); }
+let ldUndo = [];
+$("aft-ldgo").onclick = async () => { const o = $("aft-ldout"), b = $("aft-ldgo"); if (b.disabled) return; b.disabled = true;
+  try { const Q = window._afQuick && window._afQuick.lib; if (!Q) throw new Error("Still loading, try again in a moment.");
+    const r = await Q.callJ("afk_sel"), C = (r.clips || []).filter(c => c.path && c.e - c.s > 1); if (!C.length) throw new Error("Select video clips (with sound) in the timeline first.");
+    const sens = +$("aft-ldsens").value, Z = +$("aft-ldz").value, gap = Math.max(1, +$("aft-ldgap").value || 3), U = []; let n = 0, heard = 0;
+    for (const c of C) { const sp = c.speed > 0 ? c.speed : 1; o.textContent = "Listening to " + c.name + "…";
+      const db = await clipLoudness(c.path, c.in, (c.e - c.s) * sp); if (!db || !db.length) { blog("loud zoom: no sound from " + c.name + " (" + c.path + ")"); continue; } heard++;
+      const LM = loudMoments(db, 0.05, sens, gap * sp); blog("loud zoom: " + c.name + " t" + c.t + " s" + c.s.toFixed(2) + " sp" + sp + " frames " + db.length + " moments " + JSON.stringify(LM.map(m => [+m.t.toFixed(2), +m.db.toFixed(1)])));
+      for (const m of LM) { const t = c.s + m.t / sp; if (t < c.s + 0.1 || t > c.e - 0.6) continue;
+        const hold = 0.55, keys = [[t - 0.04, 100, .5, .5, .5, .5, 0], [t + 0.08, Z, .5, .5, .5, .5, 0], [Math.min(c.e - 0.4, t + 0.08 + hold), Z, .5, .5, .5, .5, 0], [Math.min(c.e - 0.05, t + 0.08 + hold + 0.35), 100, .5, .5, .5, .5, 0]];
+        o.textContent = "Zooming… " + (n + 1);
+        const k = await Q.callJ("afq_tkeys", { t: c.t, s: c.s, blur: true, shutter: 180, keys }); if (k && k.keys) { n++; U.push({ t: c.t, s: c.s, a: k.a, b: k.b }); } else blog("loud zoom: keys refused at " + t.toFixed(2) + " " + JSON.stringify(k)); } }
+    if (!heard) throw new Error("Couldn't hear the selected clips (no sound, or the files are offline).");
+    ldUndo = U; $("aft-ldundo").style.display = U.length ? "" : "none";
+    o.textContent = n ? "✓ " + n + " zoom" + (n > 1 ? "s" : "") + " on loud moments. Play it back; Undo takes them all off." : "No sudden loud moments found. Try “More moments”."; blog("loud zoom " + n); }
+  catch (e) { o.textContent = "⚠ " + e.message; } finally { b.disabled = false; } };
+$("aft-ldundo").onclick = async () => { const o = $("aft-ldout"); try { const Q = window._afQuick.lib; for (const u of ldUndo) await Q.callJ("afq_unzoom", u); o.textContent = "↶ Took off " + ldUndo.length + " zooms."; ldUndo = []; $("aft-ldundo").style.display = "none"; } catch (e) { o.textContent = "⚠ " + e.message; } };
+
+/* ---------- Bleep swears ---------- */
+/* from the WordCut transcript: every swear word gets silenced on the clip that plays it (Volume keyframes, only around the word)
+   and a bleep (or a sound you pick, e.g. a meme sound) goes on a new audio track right there. Undo takes the silencing off. */
+const BLEEP_DEF = "fuck*, *fuck*, shit*, *shit, bitch*, bastard*, asshole*, dick, dicks, dickhead*, cunt*, cock, cocks, cocksucker*, pussy, whore*, slut*, twat*, wanker*, bollocks";
+window._afTools.card("aft-bleep",
+  '<div class="aft-t">Bleep swears</div><div class="aft-p">From this sequence\'s WordCut transcript: each swear is silenced right where it\'s said (only that word, on the clip that plays it) and a bleep goes on a new audio track. Pick your own sound for a meme bleep.</div>' +
+  '<div class="aft-row"><span>Sound</span><select id="aft-blsnd"><option value="tone">Classic bleep</option><option value="file">My sound…</option></select><span id="aft-blfile" style="font-size:10.5px;color:#999"></span></div>' +
+  '<div class="aft-row"><label><input type="checkbox" id="aft-blmute" checked> Silence the word underneath</label><span>Volume</span><input type="number" id="aft-bldb" value="-12" step="1" style="width:50px"><span>dB</span></div>' +
+  '<div class="aft-row" style="align-items:flex-start"><span>Words</span><textarea id="aft-blwords" rows="2" style="flex:1;min-width:140px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:6px;color:inherit;font-size:10.5px;padding:4px 6px;resize:vertical"></textarea></div>' +
+  '<div class="aft-p" style="margin-top:2px">* means "anything here": fuck* also catches fucking. Separate with commas.</div>' +
+  '<div class="aft-row"><button class="aft-btn" id="aft-blgo">Bleep swears</button><button class="aft-btn g" id="aft-blundo" style="display:none">↶ Undo silencing</button></div><div class="aft-out" id="aft-blout"></div>');
+$("aft-blwords").value = localStorage.getItem("aft_bl_words") || BLEEP_DEF;
+$("aft-blwords").onchange = () => { try { localStorage.setItem("aft_bl_words", $("aft-blwords").value); } catch (e) {} };
+let blFile = localStorage.getItem("aft_bl_file") || ""; if (blFile && !fs.existsSync(blFile)) blFile = "";
+$("aft-blsnd").value = localStorage.getItem("aft_bl_snd") === "file" && blFile ? "file" : "tone";
+const blShow = () => { $("aft-blfile").textContent = $("aft-blsnd").value === "file" ? (blFile ? path.basename(blFile) : "none chosen") : ""; }; blShow();
+$("aft-blsnd").onchange = () => { if ($("aft-blsnd").value === "file") { try { const r = window.cep.fs.showOpenDialogEx(false, false, "Choose the bleep sound", "", ["wav", "mp3", "aif", "aiff", "m4a", "ogg"]); if (r && r.data && r.data.length) blFile = r.data[0].replace(/^file:\/\//, ""); } catch (e) {}
+    if (!blFile) $("aft-blsnd").value = "tone"; try { localStorage.setItem("aft_bl_file", blFile); } catch (e) {} }
+  try { localStorage.setItem("aft_bl_snd", $("aft-blsnd").value); } catch (e) {} blShow(); };
+/* "fuck*, *shit" -> one test for a spoken word */
+function swearTest(list){ const R = String(list || "").toLowerCase().split(/[,\n]+/).map(x => x.trim().replace(/[^a-z*]/g, "")).filter(x => x.replace(/\*/g, "").length > 1)
+    .map(x => new RegExp("^" + x.split("*").map(q => q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[a-z]*") + "$"));
+  return w => { const x = String(w || "").toLowerCase().replace(/[^a-z]/g, ""); return !!x && R.some(r => r.test(x)); }; }
+window._afTools.swearTest = swearTest;
+/* a 1 kHz bleep as long as the word (cached by length, 50 ms steps) */
+function bleepWav(sec){ const ms = Math.max(150, Math.min(2000, Math.round(sec * 20) * 50)), dir = path.join(process.env.LOCALAPPDATA || os.tmpdir(), "AssetFlow", "bleeps"), f = path.join(dir, "bleep_" + ms + "ms.wav");
+  if (fs.existsSync(f)) return f; fs.mkdirSync(dir, { recursive: true });
+  const sr = 44100, n = Math.round(sr * ms / 1000), b = Buffer.alloc(44 + n * 2), fade = Math.round(sr * 0.006);
+  b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) { const g = Math.min(1, i / fade, (n - 1 - i) / fade); b.writeInt16LE(Math.round(Math.sin(2 * Math.PI * 1000 * i / sr) * 0.5 * g * 32767), 44 + i * 2); }
+  fs.writeFileSync(f, b); return f; }
+window._afTools.bleepWav = bleepWav;
+/* the swears, and where each plays on the timeline now: [{w, a, b, mute:[{t, s, k, a, b}]}] */
+function findSwears(words, S, isSwear){ const out = [], by = new Map();
+  if (S && S.a) S.a.forEach(T => { if (T.mute) return; T.clips.forEach(c => { if (c.dis || !c.path) return; const k = c.path.replace(/\\/g, "/").toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push([T.i, c]); }); });
+  for (const w of words) { if (w.x || !isSwear(w.w)) continue;
+    const L = w.p && w.m != null ? by.get(String(w.p).replace(/\\/g, "/").toLowerCase()) : null, me = w.me != null ? w.me : (w.m || 0) + (w.e - w.s), M = [];
+    if (L) for (const [ti, c] of L) { if (me <= c.in || w.m >= c.out) continue; const sp = c.spd || 1, a = c.s + (Math.max(w.m, c.in) - c.in) / sp, b = c.s + (Math.min(me, c.out) - c.in) / sp; M.push({ t: ti, s: c.s, k: c.k, a: a - 0.04, b: b + 0.04 }); }
+    if (L && !M.length) continue;   // that part of the recording was cut out of the edit
+    const a = M.length ? Math.min(...M.map(m => m.a)) : w.s - 0.04, b = M.length ? Math.max(...M.map(m => m.b)) : w.e + 0.04;
+    out.push({ w: w.w, a, b, mute: M }); }
+  return out.sort((x, y) => x.a - y.a).filter((x, i, A) => !i || x.a - A[i - 1].a > 0.05); }
+window._afTools.findSwears = findSwears;
+let blUndo = null;
+$("aft-blgo").onclick = async () => { const o = $("aft-blout"), b = $("aft-blgo"); if (b.disabled) return; b.disabled = true;
+  try { o.textContent = "Reading the transcript…"; try { localStorage.setItem("aft_bl_words", $("aft-blwords").value); } catch (e) {}
+    const info = await callJ("aft_capInfo"), f = capFile(info), d = JSON.parse(fs.readFileSync(f, "utf8"));
+    let S = null; try { const Q = window._afxQC; if (Q && Q.readSeq) { S = await Q.readSeq(); if (S && S.error) S = null; } } catch (e) {}
+    const W = findSwears(d.words || [], S, swearTest($("aft-blwords").value)); if (!W.length) { blog("bleep: none found in " + (d.words || []).length + " words (" + path.basename(f) + ")"); o.textContent = "No swears found in the transcript. 👍"; return; }
+    const own = $("aft-blsnd").value === "file" && blFile, db = +$("aft-bldb").value || 0;
+    const items = W.map(x => [(own ? blFile : bleepWav(x.b - x.a)).replace(/\\/g, "/"), Math.max(0, x.a)]);
+    o.textContent = "Bleeping " + W.length + " word" + (W.length > 1 ? "s" : "") + "…";
+    let muted = { done: 0, skipped: 0, undo: [] }; const MI = [].concat(...W.map(x => x.mute));
+    if ($("aft-blmute").checked && MI.length) muted = await callJ("aft_mute", { items: MI });
+    const p = await callJ("aft_sfxPlace", { items, db });
+    blUndo = muted.undo.length ? muted.undo : null; $("aft-blundo").style.display = blUndo ? "" : "none";
+    const noPlace = W.filter(x => !x.mute.length).length;
+    o.textContent = "✓ " + p.placed + " bleep" + (p.placed > 1 ? "s" : "") + " on A" + p.track + (muted.done ? ", " + muted.done + " word" + (muted.done > 1 ? "s" : "") + " silenced" : "") + "." +
+      (noPlace && $("aft-blmute").checked ? " " + noPlace + " couldn't be silenced (re-transcribe in WordCut to fix)." : "") + " Words: " + [...new Set(W.map(x => x.w.toLowerCase().replace(/[^a-z']/g, "")))].slice(0, 6).join(", ") + (W.length > 6 ? "…" : "");
+    blog("bleep: " + W.length + " words " + JSON.stringify(W.slice(0, 20).map(x => [x.w, +x.a.toFixed(2), x.mute.length])) + " placed " + p.placed + " on A" + p.track + " muted " + muted.done + " skipped " + muted.skipped + (S ? "" : " (no sequence read: words not remapped)")); }
+  catch (e) { o.textContent = "⚠ " + e.message; } finally { b.disabled = false; } };
+$("aft-blundo").onclick = async () => { const o = $("aft-blout"); if (!blUndo) return; try { const r = await callJ("aft_unmute", blUndo); blog("bleep undo " + r.done + "/" + blUndo.length); blUndo = null; $("aft-blundo").style.display = "none"; o.textContent = "↶ The words play again (" + r.done + "). Delete the bleep track to remove the bleeps."; } catch (e) { o.textContent = "⚠ " + e.message; } };
+
 /* ---------- Un-nest ---------- */
 window._afTools.card("aft-unnest",
   '<div class="aft-t">Un-nest</div><div class="aft-p">Select a nested sequence clip: its clips come back onto this timeline in the same place, with their position, scale, opacity and volume. Keyframed settings and effects other than those stay inside the nest, so check them.</div>' +

@@ -66,7 +66,17 @@ async function measureAll(clips, onProg, stopped){
 
 /* ---------- the plan: how loud each clip is now and what its Volume should be ---------- */
 const ck = c => c.path + "\u0001" + Math.max(0, (c.st || 1) - 1);   // cache key: file + which of its audio tracks
-const CEIL = -1;   // never let a clip peak above -1 dB (YouTube's re-encode can push higher peaks into clipping)
+const CEIL = -1;
+/* peak targets, read like Premiere's audio meter (dBFS). Voice: the talking (0.1 s peaks above -45 dB) sits in the middle of your
+   usual range, and the loudest peak never goes over your max. Music / background music: its loud parts (99th percentile of the
+   0.1 s peaks, so one stray spike doesn't decide) land on your target. */
+const pct = (A, q) => { if (!A.length) return null; const S = Float32Array.from(A).sort(); return S[Math.min(S.length - 1, Math.max(0, Math.round(q * (S.length - 1))))]; };
+function peakGain(P, pk, role, T){
+  if (role === "voice") { const sp = P.filter(v => v > -45), med = sp.length >= 10 ? pct(sp, 0.5) : pk - 4, mid = (T.vhi + T.vlo) / 2;
+    /* the max is checked against the loudest 0.5 % of the talking, so one cough or bang doesn't hold the whole clip down (the limiter catches those) */
+    const top = sp.length >= 50 ? pct(sp, 0.995) : pk, g1 = mid - med, g2 = T.vpk - top; return { g: Math.min(g1, g2), how: "talking " + med.toFixed(1) + " dB, peaks " + top.toFixed(1) + " dB" + (g2 < g1 ? " (held at your max)" : "") }; }
+  const loud = pct(P.filter(v => v > -70), 0.99); const ref = loud == null ? pk : loud, tg = role === "bg" ? T.bpk : T.mpk;
+  return { g: tg - ref, how: "peaks " + ref.toFixed(1) + " dB" }; }   // never let a clip peak above -1 dB (YouTube's re-encode can push higher peaks into clipping)
 function plan(S, roles, T, onlySel){
   const out = [], note = { quiet: 0, silent: 0, unread: 0, short: 0, under: 0 }, fileI = new Map(), ceil = T.ceil;   // no clip is ever pushed past the loudest peak you allow
   const want = S.a.filter(t => roles[t.i] && roles[t.i] !== "skip").flatMap(t => t.clips.filter(c => !c.dis && c.path && (!onlySel || c.sel)).map(c => ({ t, c, role: roles[t.i] })));
@@ -78,10 +88,11 @@ function plan(S, roles, T, onlySel){
     const pk = b.P.reduce((m, v) => Math.max(m, v), -200); if (pk < -60) { note.silent++; return; }
     let g, how;
     if (role === "sfx") { g = T.sfx - pk; how = "peak " + pk.toFixed(1) + " dB"; }
+    else if (T.meas === "peak") { const r = peakGain(b.P, pk, role, T); g = r.g; how = r.how; }
     else { const r = integrated(b.M); let I = r.I;
       if (I == null || r.n < 25) { I = fileI.get(t.i + "|" + ck(c)); note.short++; }
       if (I == null) { g = (role === "voice" ? -10 : -20) - pk; how = "peak " + pk.toFixed(1) + " dB"; }   // nothing long enough anywhere: fall back to peaks
-      else { g = (role === "voice" ? T.voice : T.music) - I; how = I.toFixed(1) + " LUFS"; } }
+      else { g = (role === "voice" ? T.voice : role === "bg" ? T.music - 13 : T.music) - I; how = I.toFixed(1) + " LUFS"; } }
     if (T.render) {   // the limiter catches the peaks, so every clip gets exactly the gain it needs
       g = Math.max(-40, Math.min(40, g)); out.push({ t: t.i, tn: t.name, k: c.k, s: c.s, name: c.name, role, db: Math.round(g * 10) / 10, how, lim: false, c }); return; }
     let lim = false; if (pk + g > ceil) { const g0 = g; g = ceil - pk; lim = true; if (role !== "sfx") { note.quiet++; note.under += g0 - g; } }
@@ -143,6 +154,9 @@ document.head.appendChild(el("style", null,
   ".afl-seg button:hover{color:var(--text,#eee)}.afl-seg button.on{background:var(--accent,#0a84ff);color:#fff}" +
   ".afl-chips{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.afl-chip{background:rgba(0,0,0,.2);border:1px solid rgba(255,255,255,.08);border-radius:8px;padding:8px 6px;cursor:pointer;color:var(--text2,#aaa);text-align:center}" +
   ".afl-chip b{display:block;font-size:11.5px;color:var(--text,#ddd);font-weight:600}.afl-chip span{font-size:10px}.afl-chip.on{border-color:var(--accent,#0a84ff);background:rgba(10,132,255,.12)}" +
+  ".afl-pk{display:flex;align-items:center;gap:6px;margin:6px 0;font-size:11px;color:var(--text2,#bbb)}.afl-pk span{flex:1;min-width:0}.afl-pk i{font-style:normal;color:var(--text3,#888)}" +
+  ".afl-pk input{width:58px;background:rgba(0,0,0,.25);border:1px solid rgba(255,255,255,.12);border-radius:6px;color:var(--text,#eee);font-size:11.5px;padding:4px 6px;text-align:right}.afl-pk input:focus{outline:none;border-color:var(--accent,#0a84ff)}" +
+  ".afl-seg.sm button{padding:4px 7px;font-size:10px}" +
   ".afl-cap{font-size:10.5px;color:var(--text3,#888);margin-top:8px;line-height:1.45}.afl-off{opacity:.4;pointer-events:none}" +
   ".afl-go{--p:0%;width:100%;padding:11px 12px;font-size:13px;font-weight:600;border-radius:9px;border:0;color:#fff;cursor:pointer;background:linear-gradient(90deg,rgba(255,255,255,.18) var(--p),transparent var(--p)),var(--accent,#0a84ff)}.afl-go:disabled{cursor:default}" +
   ".afl-under{display:flex;align-items:center;justify-content:space-between;margin-top:8px;font-size:11px;color:var(--text3,#888)}" +
@@ -158,7 +172,13 @@ const P = el("div", null,
   '<div class="afl-wrap">' +
   '<div><div class="afl-h">Audio levels</div><div class="afl-p">Makes every clip equally loud, then a limiter catches the spikes (game sounds, shouts) so nothing ever goes over the ceiling you set. You can undo it.</div></div>' +
   '<div class="afl-card"><div class="afl-step"><b>1</b>What\'s on each track</div><div id="afl-tracks"><div class="afl-cap">Reading your sequence…</div></div></div>' +
-  '<div class="afl-card"><div class="afl-step"><b>2</b>How loud</div><div class="afl-chips" id="afl-chips"></div><div class="afl-cap" id="afl-chipcap"></div></div>' +
+  '<div class="afl-card"><div class="afl-step"><b>2</b>How loud<span class="sp"></span><div class="afl-seg sm" id="afl-meas"><button data-v="peak">Peaks (meter dB)</button><button data-v="lufs">Loudness (LUFS)</button></div></div>' +
+  '<div id="afl-pkbody"><div class="afl-pk"><span>Voice loudest peak</span><input type="number" id="afl-vpk" step="0.5" max="0" min="-30"><i>dB</i></div>' +
+  '<div class="afl-pk"><span>Voice usually between</span><input type="number" id="afl-vlo" step="0.5" max="0" min="-40"><i>and</i><input type="number" id="afl-vhi" step="0.5" max="0" min="-40"><i>dB</i></div>' +
+  '<div class="afl-pk"><span>Music peaks</span><input type="number" id="afl-mpk" step="0.5" max="0" min="-60"><i>dB</i></div>' +
+  '<div class="afl-pk"><span>Background music peaks</span><input type="number" id="afl-bpk" step="0.5" max="0" min="-70"><i>dB</i></div>' +
+  '<div class="afl-cap">Numbers as you read them on Premiere\'s audio meter. Pick Voice / Music / BG music / SFX for each track in step 1. <button class="afl-link" id="afl-pkreset">Back to my defaults</button></div></div>' +
+  '<div id="afl-lubody"><div class="afl-chips" id="afl-chips"></div><div class="afl-cap" id="afl-chipcap"></div></div></div>' +
   '<div class="afl-card"><div class="afl-step"><b>3</b>Limiter (catches the spikes)</div><div class="afl-seg" id="afl-mode" style="display:inline-flex"><button data-v="mix">On the Mix track</button><button data-v="files">In new audio files</button><button data-v="off">Off</button></div>' +
   '<div id="afl-mixbody" style="margin-top:10px"><button class="afl-btn" id="afl-addmix">Add a limiter to the Mix track</button><div class="afl-cap" id="afl-mixcap"></div></div>' +
   '<div id="afl-limbody" style="margin-top:6px">' + tgt("ceil", "Ceiling", -12, -0.5, "dB") +
@@ -196,14 +216,23 @@ $("afl-addmix").onclick = async () => { const cap = $("afl-mixcap"); cap.textCon
   catch (e) { cap.innerHTML = "Premiere won't let a panel add it here, so it's a 20-second job: " + MIXGUIDE; } };
 ["music", "sfx", "ceil"].forEach(k => { const r = $("afl-" + k); r.addEventListener("input", () => { showT(); limCap(); }); r.addEventListener("change", () => LS.set("afl3_" + k, r.value)); });
 showT(); drawChips(); drawRel(); drawLim();
+const PK = { vpk: -4, vlo: -12, vhi: -6, mpk: -25, bpk: -39 };   // Ritsu's own mix: voice max -4, usually -6 to -12; music -25; background music -39
+let meas = LS.get("afl4_meas", "peak");
+const pkv = k => { const v = parseFloat($("afl-" + k).value); return isFinite(v) ? Math.min(0, v) : PK[k]; };
+function drawMeas(){ $("afl-meas").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === meas)); $("afl-pkbody").style.display = meas === "peak" ? "" : "none"; $("afl-lubody").style.display = meas === "peak" ? "none" : ""; }
+Object.keys(PK).forEach(k => { const i = $("afl-" + k); i.value = LS.get("afl4_" + k, PK[k]); i.addEventListener("change", () => { const v = pkv(k); i.value = v; LS.set("afl4_" + k, v); }); });
+$("afl-meas").querySelectorAll("button").forEach(b => b.onclick = () => { meas = b.dataset.v; LS.set("afl4_meas", meas); drawMeas(); });
+$("afl-pkreset").onclick = () => Object.keys(PK).forEach(k => { $("afl-" + k).value = PK[k]; LS.set("afl4_" + k, PK[k]); });
+drawMeas();
+const tdesc = () => meas === "peak" ? "your peak targets (voice up to " + pkv("vpk") + " dB, music " + pkv("mpk") + " dB, background " + pkv("bpk") + " dB)" : voiceT + " LUFS";
 $("afl-reset").onclick = () => { ["music", "sfx"].forEach(k => { $("afl-" + k).value = DEF[k]; LS.set("afl3_" + k, DEF[k]); }); showT(); };
 let scope = LS.get("afl2_scope", "all");
 const drawScope = () => $("afl-scope").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.v === scope));
 $("afl-scope").querySelectorAll("button").forEach(b => b.onclick = () => { scope = b.dataset.v; LS.set("afl2_scope", scope); drawScope(); }); drawScope();
 
-const ROLES = [["voice", "Voice"], ["music", "Music"], ["sfx", "SFX"]], RN = { voice: "voice", music: "music", sfx: "sound effect" };
+const ROLES = [["voice", "Voice"], ["music", "Music"], ["bg", "BG music"], ["sfx", "SFX"]], RN = { voice: "voice", music: "music", bg: "background music", sfx: "sound effect" };
 const guess = t => { const n = (t.name || "").toLowerCase();
-  if (/voice|vo\b|dial|mic|talk|narr|speech|host|cam/.test(n)) return "voice"; if (/music|song|bgm|score|beat/.test(n)) return "music"; if (/sfx|fx|effect|whoosh|sound/.test(n)) return "sfx";
+  if (/voice|vo\b|dial|mic|talk|narr|speech|host|cam/.test(n)) return "voice"; if (/\bbg\b|bgm|background|under|\bbed\b/.test(n)) return "bg"; if (/music|song|score|beat/.test(n)) return "music"; if (/sfx|fx|effect|whoosh|sound/.test(n)) return "sfx";
   return t.i === 0 ? "voice" : t.i === 1 ? "music" : "sfx"; };
 let roles = {};
 function canGo(){ const ok = Object.values(roles).some(v => v !== "skip"); const c = $("afl-go-why"); if (c) c.style.display = ok ? "none" : ""; if (!busy) $("afl-go").disabled = !ok; return ok; }
@@ -258,7 +287,8 @@ async function doUndo(){ if (!undo || busy) return; busy = true;
   catch (e) { res("err", '<div class="t">Couldn\'t undo</div>' + esc(e.message)); } busy = false; }
 $("afl-stop").onclick = () => { stop = true; stopAll(); };
 
-$("afl-go").onclick = async () => { if (busy) return; busy = true; stop = false; const go = $("afl-go"); go.disabled = true; $("afl-stop").style.display = ""; prog(0); res(); $("afl-list").innerHTML = "";
+let goP = null; $("afl-go").onclick = () => (goP = goFix());
+async function goFix(){ if (busy) return; busy = true; stop = false; const go = $("afl-go"); go.disabled = true; $("afl-stop").style.display = ""; prog(0); res(); $("afl-list").innerHTML = "";
   const say = m => { go.textContent = m; }, t0 = Date.now();
   try { say("Reading the sequence…"); const S = await readSeq(); if (S.error) throw new Error(S.error); drawTracks(S);
     const onlySel = scope === "sel";
@@ -271,10 +301,10 @@ $("afl-go").onclick = async () => { if (busy) return; busy = true; stop = false;
     const errs = await measureAll(AC, f => { prog(f * (limOn ? 0.35 : 0.9)); say("Listening… " + Math.round(f * 100) + "%"); }, () => stop);
     if (stop) { res("err", '<div class="t">Stopped</div>Nothing was changed.'); return; }
     const L = { ceil: +$("afl-ceil").value, rel: relMs };
-    const T = { voice: voiceT, music: +$("afl-music").value, sfx: +$("afl-sfx").value, ceil: mode === "files" ? L.ceil : mode === "mix" ? 100 : -1, render: mode === "files" }, { out, note } = plan(S, R, T, onlySel);
+    const T = { meas, vpk: pkv("vpk"), vlo: Math.min(pkv("vlo"), pkv("vhi")), vhi: Math.max(pkv("vlo"), pkv("vhi")), mpk: pkv("mpk"), bpk: pkv("bpk"), voice: voiceT, music: +$("afl-music").value, sfx: +$("afl-sfx").value, ceil: mode === "files" ? L.ceil : mode === "mix" ? 100 : -1, render: mode === "files" }, { out, note } = plan(S, R, T, onlySel);
     if (!out.length) throw new Error("Couldn't hear any of the clips" + (errs.length ? " (" + errs[0] + ")" : "") + ".");
     const by = {}; out.forEach(x => { by[x.role] = (by[x.role] || 0) + 1; });
-    const parts = ["voice", "music", "sfx"].filter(k => by[k]).map(k => by[k] + " " + RN[k] + " clip" + (by[k] > 1 ? "s" : ""));
+    const parts = ["voice", "music", "bg", "sfx"].filter(k => by[k]).map(k => by[k] + " " + RN[k] + " clip" + (by[k] > 1 ? "s" : ""));
     if (limOn) {
       const keep = undo && undo.mode === "inplace" ? undo.out : null;
       const r = await renderSwap(out, L, f => prog(0.35 + f * 0.65), say);
@@ -285,7 +315,7 @@ $("afl-go").onclick = async () => { if (busy) return; busy = true; stop = false;
       else if (r.linked < r.done) warn.push((r.done - r.linked) + " clip" + (r.done - r.linked > 1 ? "s have" : " has") + " no video clip exactly above, so " + (r.done - r.linked > 1 ? "they weren't" : "it wasn't") + " linked.");
       if (errs.length) warn.push("Couldn't listen to " + errs.length + " file" + (errs.length > 1 ? "s" : "") + ".");
       try { window._afBootLog && _afBootLog("Audio levels in place: " + r.jobs.length + " files, done " + r.done + ", linked " + r.linked + ", failed " + r.failed + (r.err ? " " + r.err : "") + ", " + Math.round((Date.now() - t0) / 1000) + "s"); } catch (e) {}
-      res("ok", '<div class="t">✓ Done</div>Leveled ' + parts.join(", ") + " to " + voiceT + " LUFS with the limiter at " + L.ceil + " dB, right on the same track" + (r.canLink ? ", linked to the video" : "") + "." + (warn.length ? '<div class="w">' + warn.join("<br>") + "</div>" : "") +
+      res("ok", '<div class="t">✓ Done</div>Leveled ' + parts.join(", ") + " to " + tdesc() + " with the limiter at " + L.ceil + " dB, right on the same track" + (r.canLink ? ", linked to the video" : "") + "." + (warn.length ? '<div class="w">' + warn.join("<br>") + "</div>" : "") +
         '<div class="a"><button class="afl-btn" id="afl-undo">↩ Undo</button><button class="afl-btn" id="afl-det">Show each clip</button></div>');
     } else {
       say("Setting " + out.length + " clips…"); prog(0.95);
@@ -294,14 +324,18 @@ $("afl-go").onclick = async () => { if (busy) return; busy = true; stop = false;
       const warn = []; if (note.quiet) warn.push(note.quiet + " clip" + (note.quiet > 1 ? "s have" : " has") + " sharp spikes, so " + (note.quiet > 1 ? "they sit" : "it sits") + " about " + (note.under / note.quiet).toFixed(1) + " dB quieter. Turn the limiter on to bring them up evenly.");
       if (r.missing) warn.push(r.missing + " clip" + (r.missing > 1 ? "s" : "") + " couldn't be changed. Click Fix again.");
       const top = out.filter(x => x.db >= 15).length; if (mode === "mix" && top) warn.push(top + " very quiet clip" + (top > 1 ? "s are" : " is") + " at Premiere's maximum (+15 dB) and still a bit under the target.");
-      res("ok", '<div class="t">✓ Done</div>Leveled ' + parts.join(", ") + " to " + voiceT + " LUFS by setting each clip's volume" + (mode === "mix" ? ". Your Mix track limiter catches the spikes" + (LS.get("afl3_mixdone", "0") === "1" ? "" : ' <b>(add it with the button in step 3 if you haven\'t)</b>') : " (no limiter, peaks under −1 dB)") + "." + (warn.length ? '<div class="w">' + warn.join("<br>") + "</div>" : "") +
+      res("ok", '<div class="t">✓ Done</div>Leveled ' + parts.join(", ") + " to " + tdesc() + " by setting each clip's volume" + (mode === "mix" ? ". Your Mix track limiter catches the spikes" + (LS.get("afl3_mixdone", "0") === "1" ? "" : ' <b>(add it with the button in step 3 if you haven\'t)</b>') : " (no limiter, peaks under −1 dB)") + "." + (warn.length ? '<div class="w">' + warn.join("<br>") + "</div>" : "") +
         '<div class="a"><button class="afl-btn" id="afl-undo">↩ Undo</button><button class="afl-btn" id="afl-det">Show each clip</button></div>');
     }
     prog(1); $("afl-undo").onclick = doUndo;
     $("afl-det").onclick = function(){ const Lst = $("afl-list"); if (Lst.childNodes.length) { Lst.innerHTML = ""; this.textContent = "Show each clip"; return; } this.textContent = "Hide clips";
       out.slice().sort((a, b) => a.t - b.t || a.s - b.s).slice(0, 500).forEach(x => Lst.appendChild(el("div", "afl-item", '<span class="d">' + (x.db > 0 ? "+" : "") + x.db.toFixed(1) + " dB</span><span>" + esc(x.tn) + " · " + esc(x.name) + "</span>"))); }; }
   catch (e) { res("err", '<div class="t">Couldn\'t fix the levels</div>' + esc(e.message)); }
-  finally { busy = false; go.textContent = "Fix audio levels"; $("afl-stop").style.display = "none"; canGo(); setTimeout(() => { if (!busy) prog(null); }, 1200); } };
+  finally { busy = false; go.textContent = "Fix audio levels"; $("afl-stop").style.display = "none"; canGo(); setTimeout(() => { if (!busy) prog(null); }, 1200); } }
+/* Ctrl+Space "Fix audio levels": same as the button, with your saved settings */
+async function oneClick(){ if (busy) return "Already fixing the levels\u2026"; await refresh(); if (!canGo()) throw new Error("Open Audio levels and turn on at least one track first.");
+  await goFix(); const r = $("afl-res"), t = r.querySelector(".t"); if (/err/.test(r.className)) throw new Error(r.textContent.replace(t ? t.textContent : "", "").trim().slice(0, 160) || "Couldn't fix the levels");
+  return "\u2713 " + (r.textContent.replace(/^\s*\u2713 Done/, "").split("\u21a9")[0].trim().slice(0, 160) || "Levels fixed"); }
 
 /* ---------- sidebar entry (under Finish, next to Quality check) ---------- */
 let hidGrid = false;
@@ -320,5 +354,5 @@ function install(){
   side.addEventListener("click", e => { const it = e.target.closest && e.target.closest(".cat-item"); if (it && it !== nav) setOpen(false); }, true);
   return true; }
 if (!install()) { let n = 0; const iv = setInterval(() => { if (install() || ++n > 100) clearInterval(iv); }, 300); }
-window._afLevel = { parseLine, integrated, blocks, plan, cache, measureAll };
+window._afLevel = { parseLine, integrated, blocks, plan, cache, measureAll, peakGain, oneClick };
 })();

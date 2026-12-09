@@ -40,6 +40,7 @@ function Palette(root, getItems, run, close){
   q.addEventListener("input", () => { sel = 0; draw(); });
   root.addEventListener("keydown", e => { e.stopPropagation();
     if (e.key === "Escape") { e.preventDefault(); return close(); }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "a" || e.key === "A" || e.code === "KeyA")) { e.preventDefault(); q.focus(); q.select(); return; }   // Ctrl+A = select all the text
     if (e.key === "ArrowDown") { e.preventDefault(); sel = Math.min(shown.length - 1, sel + 1); draw(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
     else if (e.key === "Enter") { e.preventDefault(); go(shown[sel]); } });
@@ -83,6 +84,7 @@ if (INPANEL) {
   const P = Palette(root, () => ALL, async it => {
     if (/^fx:/.test(it.id)) { const r = await callJ("afq_addfx", { name: it.name }); if (!r.done) throw new Error("Select clips in the timeline first."); return; }   // effects go on right here (works even with the panel closed)
     const ev = new CSEvent("com.assetflow.cmd.run", "APPLICATION"); ev.data = JSON.stringify({ id: it.id }); cs.dispatchEvent(ev); await new Promise(r => setTimeout(r, 120)); }, close);
+  try { if (cs && /^win/i.test(navigator.platform || "")) cs.registerKeyEventsInterest(JSON.stringify([{ keyCode: 65, ctrlKey: true }])); } catch (e) {}   // Ctrl+A stays in this window (select all), Premiere doesn't take it
   P.show();
   if (!ALL.some(x => /^fx:/.test(x.id))) callJ("afq_effects").then(r => { if (r.list && r.list.length) { try { fs.mkdirSync(AF, { recursive: true }); fs.writeFileSync(FXC, JSON.stringify({ at: Date.now(), list: r.list })); } catch (e) {} r.list.forEach(n => ALL.push({ id: "fx:" + n, name: n, group: "Premiere effect" })); P.refresh(ALL); } }).catch(() => {});
   window.addEventListener("focus", () => { try { root.querySelector(".afc-q").focus(); } catch (e) {} });

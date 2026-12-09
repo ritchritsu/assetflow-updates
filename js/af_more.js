@@ -339,7 +339,8 @@ function mdraw(L, more){ const box = $("afmm-res"), kind = mkind(); box.querySel
       const pl = r.querySelector(".pl"); pl.onclick = () => mplay(it.full, pl); r.querySelector(".nm").onclick = r.querySelector(".add").onclick = () => mplace(it, r); wrap.appendChild(r); return; }
     const d = el("div", "afmm-it", '<img alt="" loading="lazy" draggable="false">' + (it.clip ? '<span class="afmm-badge">clip</span>' : "") + (it.audio ? '<span class="afmm-snd" title="Has sound">🔊</span>' : "")); d.title = it.title + " · " + it.src;
     const im = d.firstChild; im.src = it.still || it.thumb; let v = null;
-    d.onmouseenter = () => { if (it.clipPrev) { v = document.createElement("video"); v.src = it.clipPrev; v.muted = false; v.volume = 0.6; v.loop = true; v.playsInline = true; d.appendChild(v); v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); } else im.src = it.thumb; };
+    d.onmouseenter = () => { if (it.clipPrev) { if (v) return; const x = v = document.createElement("video"); x.src = it.clipPrev; x.muted = false; x.volume = 0.6; x.loop = true; x.playsInline = true; d.appendChild(x);
+        x.play().catch(() => { if (v !== x) return; x.muted = true; x.play().catch(() => {}); }); } else im.src = it.thumb; };   /* the mouse may leave before play() answers */
     d.onmouseleave = () => { if (v) { v.pause(); v.remove(); v = null; } im.src = it.still || it.thumb; };
     d.onclick = () => mplace(it, d); wrap.appendChild(d); });
   if (more) { const b = el("button", "afq-btn afmm-more", "More"); b.onclick = () => { mpage++; msearch(false); }; box.appendChild(b); } }

@@ -299,9 +299,9 @@ async function picture(op){ if (ibusy) return;
     const sp = c.speed > 0 ? c.speed : 1, J = Object.assign(isImg ? { img: c.path } : { file: c.path, t: c.in * sp + (r.ph - c.s) * sp }, { op, out });
     const R = await T().ask("imgai", J, m => { if (m.ev === "prog") { btn.style.setProperty("--p", Math.round(m.f * 100) + "%"); sub("Upscaling… " + Math.round(m.f * 100) + "%"); } else if (m.msg) sub(m.msg); });
     sub("Putting it on the timeline…");
-    if (isImg) { const s = await callJ("afq_swap", { t: c.t, s: c.s, path: R.out, factor: op === "cut" ? 1 : 4 }); iundo = { placed: [{ kind: "v", t: s.t, s: s.s }], hidden: { t: c.t, s: c.s } }; }
+    if (isImg) { const s = await callJ("afq_swap", { t: c.t, s: c.s, path: R.out, factor: R.up > 0 ? R.up : op === "cut" ? 1 : 4 }); iundo = { placed: [{ kind: "v", t: s.t, s: s.s }], hidden: { t: c.t, s: c.s } }; }
     else { const p = await callJ("afq_paste", { items: [{ path: R.out, kind: "v", scale: Math.round(Math.min(r.W / R.w, r.H / R.h) * 10000) / 100 }], at: r.ph, bin: "AssetFlow Pictures" }); iundo = { placed: p.placed.filter(x => !x.error), hidden: null }; }
-    res("afq-ires", "ok", "✓ " + (op === "cut" ? "Background removed" : op === "up" ? "Upscaled 4× (" + R.w + "×" + R.h + ")" : "Background removed and upscaled 4×") + " · <b>" + esc(path.basename(R.out)) + "</b> is on your timeline" + (isImg ? " (the original is switched off underneath)" : " at the playhead") + '. <span style="color:#9a9a9a">' + ((Date.now() - t0) / 1000).toFixed(1) + " s</span>" +
+    res("afq-ires", "ok", "✓ " + (op === "cut" ? "Background removed" : op === "up" ? "Upscaled 4× (" + R.w + "×" + R.h + ")" : R.up === 1 ? "Background removed (already bigger than 4K, so not upscaled)" : "Background removed and upscaled 4×") + " · <b>" + esc(path.basename(R.out)) + "</b> is on your timeline" + (isImg ? " (the original is switched off underneath)" : " at the playhead") + '. <span style="color:#9a9a9a">' + ((Date.now() - t0) / 1000).toFixed(1) + " s</span>" +
       '<br><button class="afq-btn" id="afq-iundo">↶ Undo</button>');
     $("afq-bai").src = isImg ? fileUrl(c.path) : ""; $("afq-bao").src = fileUrl(R.out); $("afq-ba").style.display = isImg ? "" : "none";
     $("afq-iundo").onclick = async () => { try { await callJ("afq_unplace", { items: iundo.placed }); if (iundo.hidden) await callJ("afs_enable", Object.assign({ on: true }, iundo.hidden)); iundo = null; res("afq-ires", "info", "↶ Back to how it was (the new picture stays in its folder)."); } catch (e) { res("afq-ires", "err", esc(e.message)); } }; }
@@ -325,9 +325,11 @@ $("afq-card").onclick = async () => { if (ibusy) return; if (!T() || !T().ready 
 /* ======================= 🔎 SEARCH EVERYTHING (in the panel, and the Ctrl+Space window) + SHORTCUTS ======================= */
 const CMD_LIST = path.join(AF, "cmd_list.json"), FX_CACHE = path.join(AF, "cmd_effects.json");
 const FEEL_LIST = [["Smooth", [0.65, 0, 0.35, 1]], ["Soft stop", [0.22, 1, 0.36, 1]], ["Soft start", [0.64, 0, 0.78, 0]], ["Snappy", [0.16, 1, 0.3, 1]], ["Bouncy", [0.34, 1.56, 0.64, 1]], ["Wind-up", [0.36, 0, 0.66, -0.56]], ["Gentle", [0.37, 0, 0.63, 1]], ["Steady", [0, 0, 1, 1]]];
-let FX = null;   // Premiere's effect names (asked once, kept a week)
+let FX = null, AFX = null;   // Premiere's effect names (asked once, kept a week)
 try { const c = JSON.parse(fs.readFileSync(FX_CACHE, "utf8")); if (c.list && c.list.length && Date.now() - c.at < 7 * 864e5) FX = c.list; } catch (e) {}
-async function effectsList(){ if (FX) return FX;
+async function effectsList(){ if (!AFX) { try { const c = JSON.parse(fs.readFileSync(FX_CACHE + ".audio", "utf8")); if (c.list && c.list.length && Date.now() - c.at < 7 * 864e5) AFX = c.list; } catch (e) {}
+    if (!AFX) { try { const r = await callJ("afq_aeffects"); if (r.list && r.list.length) { AFX = r.list; fs.mkdirSync(AF, { recursive: true }); fs.writeFileSync(FX_CACHE + ".audio", JSON.stringify({ at: Date.now(), list: r.list })); } } catch (e) {} } }
+  if (FX) return FX;
   try { const r = await callJ("afq_effects"); if (r.list && r.list.length) { FX = r.list; fs.mkdirSync(AF, { recursive: true }); fs.writeFileSync(FX_CACHE, JSON.stringify({ at: Date.now(), list: r.list })); } } catch (e) {} return FX || []; }
 /* your project's bins and sequences (asked when the search opens, at most every 20 s) */
 let PROJ = { bins: [], seqs: [] }, projAt = 0;
@@ -340,9 +342,14 @@ function items(){ const L = [{ id: "act:paste", name: "Paste from clipboard", gr
   PROJ.seqs.forEach(q => L.push({ id: "seq:" + q.id, name: q.name, group: "Open sequence" }));
   PROJ.bins.forEach(b => L.push({ id: "bin:" + b.id, name: b.path, group: "Show bin" }));
   FEEL_LIST.forEach(([n, c]) => L.push({ id: "feel:" + c.join(","), name: "Ease: " + n, group: "Easing" }));
-  try { if (window._afAnim && window._afAnim.items) L.push(...window._afAnim.items()); } catch (e) {}
-  try { if (window._afMore && window._afMore.trItems) L.push(...window._afMore.trItems()); } catch (e) {}
+  const own = LS.get("afq_own", "0") === "1";   // AssetFlow's own items are only listed when asked for: then don't even build them (reading the presets froze the panel for 1-2 s a few seconds after start)
+  if (own) { try { if (window._afAnim && window._afAnim.items) L.push(...window._afAnim.items()); } catch (e) {}
+    try { if (window._afMore && window._afMore.trItems) L.push(...window._afMore.trItems()); } catch (e) {} }
+  try { if (window._afEdit && window._afEdit.items) L.push(...window._afEdit.items()); } catch (e) {}   // trims, beats, levels: editing commands, always listed
   (FX || []).forEach(n => L.push({ id: "fx:" + n, name: n, group: "Premiere effect" }));
+  (AFX || []).forEach(n => L.push({ id: "afx:" + n, name: n, group: "Premiere audio effect" }));
+  /* like Excalibur: only Premiere's own things unless Settings › Custom presets asks for AssetFlow's own effects and presets too */
+  if (!own) return L.filter(x => !/^(anim|look|mine|cap|feel|tr:own):/.test(x.id) && !/^tr:own:/.test(x.id));
   return L; }
 async function writeCmdList(){ try { await effectsList(); fs.mkdirSync(AF, { recursive: true }); const L = items();
     fs.writeFileSync(CMD_LIST + ".part", JSON.stringify({ at: Date.now(), list: L })); fs.renameSync(CMD_LIST + ".part", CMD_LIST); return L.length; } catch (e) { blog("cmd list: " + e.message); return 0; } }
@@ -353,7 +360,9 @@ async function runCommand(id){ const i = id.indexOf(":"), kind = id.slice(0, i),
     if (kind === "seq" || kind === "bin") { await callJ("afq_goto", { kind, id: rest }); return; }
     if (kind === "nav" || kind === "tab") { if (!openTab(rest)) throw new Error("That page isn't there any more"); return; }
     if (kind === "feel") { if (!window._afEase || !window._afEase.quick) throw new Error("Easing isn't loaded"); const m = await window._afEase.quick(rest.split(",").map(Number)); return void toast(m || "✓ Eased", /^⚠/.test(m || "") ? "err" : ""); }
+    if (kind === "afx") { const r = await callJ("afq_addafx", { name: rest }); if (r.error) throw new Error(r.error); if (!r.done) throw new Error("Select audio clips in the timeline first."); return void toast("\u2713 " + rest + " on " + r.done + " audio clip" + (r.done === 1 ? "" : "s")); }
     if (kind === "fx") { const r = await callJ("afq_addfx", { name: rest }); if (!r.done) throw new Error("Select clips in the timeline first."); return void toast("✓ " + rest + " on " + r.done + " clip" + (r.done === 1 ? "" : "s")); }
+    if (kind === "ed") { if (!window._afEdit) throw new Error("Editing commands didn't load"); const m = await window._afEdit.run(rest); return void toast(m || "\u2713 Done", /^\u26a0/.test(m || "") ? "err" : ""); }
     if (kind === "tr") { if (!window._afMore || !window._afMore.runTr) throw new Error("Transitions aren't loaded"); return void toast(await window._afMore.runTr(id)); }
     if (kind === "anim" || kind === "look" || kind === "mine") { if (!window._afAnim || !window._afAnim.run) throw new Error("Animate isn't loaded"); const m = await window._afAnim.run(id); return void toast(m || "✓ Done", /^⚠/.test(m || "") ? "err" : ""); }
     throw new Error("Unknown command " + id); }
@@ -377,11 +386,12 @@ function keysOn(){ if (hk || process.platform !== "win32") return; const ps = pa
       else if (l.startsWith("run ")) { const id = l.slice(4); rememberCmd(id); viaHelper = Date.now() + 15000; runCommand(id); }
       else if (l === "cmd") openBar();
       else if (l.startsWith("clip ")) { const w = hkq.shift(); if (w) { try { w(JSON.parse(l.slice(5))); } catch (e) { w(null); } } }
-      else if (l.startsWith("ok")) { me.ready = true; me.palette = /palette/.test(l); $("afq-ksub").textContent = keys ? "✓ ready" : ""; if (me.palette) sendItems(); }
+      else if (l.startsWith("ok")) { me.ready = true; me.palette = /palette/.test(l); $("afq-ksub").textContent = keys ? "✓ ready" : ""; if (me.palette) { sendItems(); try { if (window._afTheme) me.stdin.write(window._afTheme.helperLine() + "\n"); } catch (e) {} } }
       else if (l === "shown") loadProj().then(ch => { if (ch) sendItems(); });   // the search just opened: bring in new bins / sequences
       else if (l.startsWith("busy")) $("afq-ksub").textContent = "⚠ " + l.slice(5) + " is taken by another app";
       else if (l.startsWith("log ")) blog("helper: " + l.slice(4)); } });
     hk.on("exit", () => { if (hk === me) hk = null; hkq.splice(0).forEach(w => w(null)); $("afq-ksub").textContent = ""; }); hk.on("error", () => { if (hk === me) hk = null; }); } catch (e) { blog("helper: " + e.message); } }
+window._afHelper = { ready: () => !!(hk && hk.ready && hk.palette), send: l => { try { hk.stdin.write(l + "\n"); return true; } catch (e) { return false; } } };
 function keysOff(){ if (hk) { try { hk.kill(); } catch (e) {} hk = null; } }
 function helperClip(outPng){ return new Promise(ok => { if (!hk || !hk.ready) return ok(null); const t = setTimeout(() => { const i = hkq.indexOf(w); if (i >= 0) hkq.splice(i, 1); ok(null); }, 4000);
   const w = r => { clearTimeout(t); ok(r); }; hkq.push(w); try { hk.stdin.write("clip " + outPng + "\n"); } catch (e) { clearTimeout(t); hkq.pop(); ok(null); } }); }

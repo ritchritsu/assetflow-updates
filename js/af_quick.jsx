@@ -219,4 +219,16 @@ function afq_unmzoom(js){ var J = eval("(" + js + ")"), seq = app.project.active
       if (!P.isTimeVarying()) P.setValue(L[q][1], true); } catch (e) {} }
   return afq_json({ ok: true }); }
 
+/* Premiere's audio effects too (like the Effects panel): names, and putting one on every selected audio clip. js: {name} */
+function afq_aeffects(){ var L = []; try { app.enableQE(); var r = qe.project.getAudioEffectList(); if (r && r.length) for (var i = 0; i < r.length; i++) L.push(String(r[i])); } catch (e) {} return afq_json({ list: L }); }
+function afq_addafx(js){ var J = eval("(" + js + ")"), seq = app.project.activeSequence; if (!seq) return afq_json({ error: "Open a sequence in Premiere first." });
+  var fx = null; try { app.enableQE(); fx = qe.project.getAudioEffectByName(J.name); } catch (e) {} if (!fx) return afq_json({ error: "Premiere doesn't have an audio effect called \"" + J.name + "\"." });
+  var S = []; try { S = seq.getSelection(); } catch (e) {} var n = 0, qs = qe.project.getActiveSequence();
+  for (var i = 0; i < S.length; i++) { var c = S[i]; try { if (c.mediaType !== "Audio") continue; } catch (e) { continue; }
+    for (var t = 0; t < seq.audioTracks.numTracks; t++) { var cl = seq.audioTracks[t].clips, hit = false; for (var k = 0; k < cl.numItems && !hit; k++) if (cl[k].nodeId === c.nodeId) hit = true;
+      if (!hit) continue; var qt = qs.getAudioTrackAt(t);
+      for (var j = 0; j < qt.numItems; j++) { var it = qt.getItemAt(j); if (it && it.type === "Clip" && Math.abs(parseFloat(it.start.secs) - c.start.seconds) < 0.02) { try { it.addAudioEffect(fx); n++; } catch (e) {} break; } }
+      break; } }
+  return afq_json({ done: n }); }
+
 "afq ok";

@@ -621,14 +621,16 @@ def cmd_imgai(J):
     if op in ("cut", "both"):
         A, S = _imgsess("cut", J); say(ev="stage", id=J.get("id"), msg="Removing the background…")
         a = A.cutout(S, rgba[..., :3]); rgba = rgba.copy(); rgba[..., 3] = np.minimum(rgba[..., 3], a)
-    if op in ("up", "both"):
+    big = op in ("up", "both") and rgba.shape[0] * rgba.shape[1] > 4000 * 4000
+    if big and op == "up": raise RuntimeError("That picture is already very sharp (%dx%d, bigger than 4K), so it doesn't need upscaling." % (rgba.shape[1], rgba.shape[0]))
+    if big: say(ev="stage", id=J.get("id"), msg="Already bigger than 4K: background removed, upscale skipped.")   # keep the cut-out instead of throwing it away
+    if op in ("up", "both") and not big:
         A, S = _imgsess("up", J); h, w = rgba.shape[:2]
-        if h * w > 4000 * 4000: raise RuntimeError("That picture is already huge (%dx%d); upscaling it 4x would be %dx%d." % (w, h, w * 4, h * 4))
         say(ev="stage", id=J.get("id"), msg="Upscaling 4x…")
         rgba = A.upscale_rgba(S, rgba, prog=lambda f: say(ev="prog", id=J.get("id"), f=f, fps=0))
         if rgba.shape[2] == 3: rgba = np.dstack([rgba, np.full(rgba.shape[:2], 255, np.uint8)])
     out = J["out"]; Image.fromarray(rgba, "RGBA").save(out + ".part.png"); os.replace(out + ".part.png", out)
-    say(ev="imgai", id=J.get("id"), out=out, w=int(rgba.shape[1]), h=int(rgba.shape[0]), secs=round(time.time() - t0, 1))
+    say(ev="imgai", id=J.get("id"), out=out, w=int(rgba.shape[1]), h=int(rgba.shape[0]), up=4 if op in ("up", "both") and not big else 1, secs=round(time.time() - t0, 1))
 
 def cmd_behind(J):
     """Text behind: the subject of a video stretch cut out (see-through everywhere else), to lay on top of a title.

@@ -195,6 +195,33 @@ function aft_sfxPlace(js){ var J = eval("(" + js + ")"), seq = aft_seq(); if (!s
     try { tr.overwriteClip(pi, String(Math.round(Math.max(0, J.items[i][1]) * AFT_TPS))); ok++; } catch (e) {} }
   if (J.db) { var cl = tr.clips; for (i = 0; i < cl.numItems; i++) { var hit = false; for (var z = 0; z < J.items.length; z++) if (Math.abs(cl[i].start.seconds - Math.max(0, J.items[z][1])) < 0.02) hit = true; if (!hit) continue; try { aft_param(aft_comp(cl[i], "Volume"), "Level").setValue(Math.pow(10, J.db / 20) * 0.17782794, true); } catch (e) {} } }
   return aft_json({ placed: ok, track: ti + 1 }); }
+/* ---------- bleep: silence words on their clips (Volume Level keyframes), Undo takes exactly those keys off ----------
+   js: {items: [{t: audio track, s: clip start, k: clip index, a, b: timeline seconds to silence}]} */
+function aft_aclip(seq, t, s, k){ var tr = seq.audioTracks[t]; if (!tr) return null; var n = tr.clips.numItems, i;
+  if (k !== undefined && k !== null && k < n && Math.abs(tr.clips[k].start.seconds - s) < 0.01) return tr.clips[k];
+  for (i = 0; i < n; i++) if (Math.abs(tr.clips[i].start.seconds - s) < 0.01) return tr.clips[i]; return null; }
+function aft_level(c){ try { var C = c.components; for (var i = 0; i < C.numItems; i++) { var cp = C[i]; if (cp.displayName !== "Volume" && cp.matchName !== "audioVolume" && cp.matchName !== "Internal Volume Stereo") continue;
+      for (var j = 0; j < cp.properties.numItems; j++) if (cp.properties[j].displayName === "Level") return cp.properties[j]; } } catch (e) {} return null; }
+function aft_mute(js){ var J = eval("(" + js + ")"), seq = aft_seq(); if (!seq) return aft_json({ error: "Open a sequence in Premiere first." });
+  var done = 0, skipped = 0, U = [], i, ST = {};
+  for (i = 0; i < J.items.length; i++) { var x = J.items[i], c = aft_aclip(seq, x.t, x.s, x.k), P = c ? aft_level(c) : null; if (!P) { skipped++; continue; }
+    var id = x.t + "@" + c.start.seconds, S = ST[id];
+    if (!S) { S = ST[id] = { tv: false, v: 0, sp: 1 }; try { S.tv = P.isTimeVarying(); S.v = P.getValue(); } catch (e) {} try { if (typeof c.getSpeed === "function" && c.getSpeed() > 0) S.sp = c.getSpeed(); } catch (e) {} }
+    var m = function(tl){ return c.inPoint.seconds + (tl - c.start.seconds) * S.sp; }, a = Math.max(c.start.seconds, x.a), b = Math.min(c.end.seconds, x.b); if (!(b > a)) { skipped++; continue; }
+    var edge = function(tl){ if (!S.tv) return S.v; try { if (typeof P.getValueAtTime === "function") return P.getValueAtTime(aft_time(m(tl))); } catch (e) {} return null; };
+    var va = edge(a - 0.03), vb = edge(b + 0.03); if (va === null || vb === null) { skipped++; continue; }   /* can't read the level there: leave that clip alone */
+    try { if (!P.isTimeVarying()) P.setTimeVarying(true);
+      var K = [[a - 0.03, va], [a, 0], [b, 0], [b + 0.03, vb]], keys = [];
+      for (var q = 0; q < K.length; q++) { var tt = aft_time(m(K[q][0])); P.addKey(tt); P.setValueAtKey(tt, K[q][1], q === K.length - 1); keys.push(m(K[q][0])); }
+      U.push({ t: x.t, s: c.start.seconds, k: x.k, keys: keys, wasStatic: !S.tv, v: S.v }); done++; } catch (e) { skipped++; } }
+  return aft_json({ done: done, skipped: skipped, undo: U }); }
+function aft_unmute(js){ var J = eval("(" + js + ")"), seq = aft_seq(); if (!seq) return aft_json({ error: "Open a sequence in Premiere first." });
+  var n = 0, i, q, back = [];
+  for (i = 0; i < J.length; i++) { var x = J[i], c = aft_aclip(seq, x.t, x.s, x.k), P = c ? aft_level(c) : null; if (!P) continue;
+    for (q = 0; q < x.keys.length; q++) { try { P.removeKey(aft_time(x.keys[q])); } catch (e) {} } n++;
+    if (x.wasStatic) back.push([P, x.v]); }
+  for (i = 0; i < back.length; i++) { var L = []; try { L = back[i][0].getKeys() || []; } catch (e) {} if (!L.length) { try { back[i][0].setTimeVarying(false); back[i][0].setValue(back[i][1], true); } catch (e) {} } }   /* it had no keyframes before: back to its plain level */
+  return aft_json({ done: n }); }
 /* ---------- un-nest: put a nested sequence's clips back on this timeline ---------- */
 function aft_copyFx(from, to){ var n = 0, names = ["Motion", "Opacity", "Volume"];
   for (var q = 0; q < names.length; q++) { var A = aft_comp(from, names[q]), B = aft_comp(to, names[q]); if (!A || !B) continue;

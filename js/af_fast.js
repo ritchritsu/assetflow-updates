@@ -65,7 +65,31 @@ if (typeof window._extractMogrtPreviewMedia === "function") {
 /* ---------- 3. library cache saved in the background ---------- */
 if (typeof window._saveAssetCache === "function" && typeof window._getCachePath === "function") {
   let writing = false, next = null;
-  const pack = (e, t) => JSON.stringify({ version: 1, scanRoots: t, savedAt: Date.now(), assets: e.map(e => ({ name: e.name, filename: e.filename, path: e.path, ext: e.ext, category: e.category, size: e.size || 0, mtime: e.mtime || 0, dir: e.dir, _needsDurationRefine: e._needsDurationRefine || !1, _estimatedDuration: e._estimatedDuration || 0 })) });
+  /* v2 = compact: folders, extensions and categories stored once, one flat row per file (5x smaller, ~4x faster to load than v1) */
+  const SEP = (() => { try { return require("path").sep || "\\"; } catch (x) { return "\\"; } })(), RW = 10;
+  const pack = (e, t) => { let az = false; try { if (typeof _afNC === "function") { e = e.slice().sort(_afNC); az = true; } } catch (x) {}   /* saved A-Z: the next start-up's sort finds it already in order (one pass instead of ~0.1 s) */
+    const D = new Map(), X = new Map(), C = new Map(), dirs = [], exts = [], cats = [], R = new Array(e.length * RW);
+    const ix = (M, L, v) => { let i = M.get(v); if (i === undefined) { i = L.length; L.push(v); M.set(v, i); } return i; };
+    for (let k = 0, j = 0; k < e.length; k++, j += RW) { const a = e[k], dir = a.dir || "", fn = a.filename || "", ext = a.ext || "";
+      R[j] = ix(D, dirs, dir); R[j + 1] = fn; R[j + 2] = ix(X, exts, ext); R[j + 3] = ix(C, cats, a.category || "");
+      R[j + 4] = a.size || 0; R[j + 5] = a.mtime || 0; R[j + 6] = a._needsDurationRefine ? 1 : 0; R[j + 7] = a._estimatedDuration || 0;
+      R[j + 8] = a.name === fn.slice(0, fn.length - ext.length) ? 0 : a.name;                       /* name only when it isn't file name minus extension */
+      R[j + 9] = a.path === (dir.endsWith(SEP) ? dir : dir + SEP) + fn ? 0 : a.path; }             /* full path only when it isn't folder + name */
+    return JSON.stringify({ version: 2, scanRoots: t, savedAt: Date.now(), rw: RW, az: az ? 1 : 0, dirs, exts, cats, rows: R }); };
+  window._afUnpackCache = function(o){ const R = o.rows, n = (R.length / RW) | 0, out = new Array(n), D = o.dirs.map(d => d.endsWith(SEP) ? d : d + SEP);
+    for (let k = 0, j = 0; k < n; k++, j += RW) { const di = R[j], fn = R[j + 1], ext = o.exts[R[j + 2]];
+      out[k] = { name: R[j + 8] || fn.slice(0, fn.length - ext.length), filename: fn, path: R[j + 9] || D[di] + fn, ext, category: o.cats[R[j + 3]], size: R[j + 4], mtime: R[j + 5], dir: o.dirs[di], _needsDurationRefine: R[j + 6] === 1, _estimatedDuration: R[j + 7] }; }
+    return out; };
+  if (typeof window._loadAssetCache === "function") window._loadAssetCache = function(roots){ const f = _getCachePath(); if (!f) return null;
+    try { if (!fs.existsSync(f)) return null; const o = JSON.parse(fs.readFileSync(f, "utf8"));
+      if ((o.scanRoots || []).slice().sort().join("|") !== (roots || []).slice().sort().join("|")) return null;
+      if (o.version === 2 && Array.isArray(o.rows) && o.rw === RW) { o.assets = window._afUnpackCache(o); window._afSortedSrc = o.az === 1 ? o.assets : null; o.rows = null; o.version = 1; return o; }
+      if (o.version !== 1) return null;
+      /* an old-format cache is rewritten once in the new format, quietly a few seconds after start-up */
+      const A = o.assets, S = o.scanRoots; setTimeout(() => { const go = () => { try { const cur = typeof allAssets !== "undefined" && Array.isArray(allAssets) && allAssets.length ? allAssets : A;   /* the newest list, if the re-check already changed it */
+          window._saveAssetCache(cur, cur === A ? S : getLibraryRoots()); } catch (x) {} };
+        window.requestIdleCallback ? requestIdleCallback(go, { timeout: 5000 }) : go(); }, 8000);
+      return o; } catch (x) { return null; } };
   function flush(){
     if (writing || !next) return; const { f, j } = next; next = null; writing = true;
     const tmp = f + "." + process.pid + "." + Date.now() + ".tmp", t0 = Date.now();

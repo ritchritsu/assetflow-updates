@@ -89,29 +89,36 @@ select{background:#141414;color:var(--text);border:1px solid #3a3a3a;border-radi
 #sbox{flex-wrap:wrap;row-gap:6px}#snav{flex-wrap:wrap;white-space:normal}
 #repl{background:var(--bg3);color:var(--text);border:1px solid #3a3a3a;border-radius:4px;padding:3px 6px;font:12px var(--font);outline:0}#repl:focus{border-color:var(--accent)}
 #top{flex-wrap:wrap;row-gap:6px}
-.seg{content-visibility:auto;contain-intrinsic-size:auto 90px}</style></head><body>
+.seg{content-visibility:auto;contain-intrinsic-size:auto 90px}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:5px 10px;font-size:11.5px;line-height:1.35}.keys b{color:var(--text);font-weight:600;white-space:nowrap}.keys span{color:var(--dim)}
+/* toolbar in three groups (set up / clean up / review) that wrap as whole groups on a narrow panel, never one stray button per line */
+#bar2 .grp{display:inline-flex;align-items:center;gap:4px;flex-wrap:nowrap}#bar2{row-gap:6px;column-gap:12px}</style></head><body>
 <div id="top">
  <div id="sbox"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
   <input id="find" placeholder="Search"><span id="snav"><span id="scount"></span><button class="ib" id="s-prev" title="Previous">▲</button><button class="ib" id="s-next" title="Next">▼</button><button class="ib" id="s-list" title="Show all results">☰</button><button class="ib" id="s-all" title="Strike every match">✂ all</button><input id="repl" placeholder="Replace with…" title="Correct the text of every match (the video is not changed). WordCut learns the fix for next time." style="width:110px;margin-left:4px"><button class="ib" id="s-repl" title="Replace text in every match">Fix all</button></span></div>
  <button class="ib" id="bt-undo" title="Undo strike (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h11a5 5 0 010 10h-3"/></svg></button>
  <button class="ib" id="bt-redo" title="Redo (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9a5 5 0 000 10h3"/></svg></button>
+ <button class="ib" id="bt-keys" title="Keyboard shortcuts" style="font-weight:600;font-size:13px">?</button>
  <button class="ib" id="bt-menu" title="Settings"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
 </div>
 <div id="bar2">
- <span id="modes"><button class="ib on" id="m-seq" title="Edit the active sequence by text">Sequence</button><button class="ib" id="m-src" title="Transcribe a clip from the Project panel and insert sentences into your sequence">Source</button></span><span class="sep"></span>
+ <span class="grp">
+ <span id="modes"><button class="ib on" id="m-seq" title="Edit the active sequence by text">Sequence</button><button class="ib" id="m-src" title="Transcribe a clip from the Project panel and insert sentences into your sequence">Source</button></span>
  <button class="ib" id="bt-load" style="display:none" title="Load the clip selected in the Project panel">⟳ Selected clip</button>
  <select id="track" title="Audio track to transcribe (video clips use their own audio)"></select>
  <button class="ib pri" id="bt-tx">Transcribe</button>
- <span class="sep"></span>
+ </span><span class="grp" title="Clean-up">
  <button class="ib" id="bt-fill" title="Strike filler words (um, uh…)">Fillers</button>
  <button class="ib" id="bt-sil" title="Strike all pauses [...]">Pauses</button>
  <select id="pstyle" title="How much of each pause is kept" style="height:26px;font-size:11px"><option value="none" title="No pause cuts. Highlight a part (e.g. a multiplayer battle), pick this, click Pauses: that part stays exactly as played">None (keep as played)</option><option value="balanced" title="Pauses over 1 s, shortened to about 0.8 s. One setting for a whole stream: talk stays brisk, battles still breathe">Balanced (recommended)</option><option value="gentle" title="Only pauses over 1.5 s, shortened to about 0.9 s. Keeps the natural rhythm: best for gameplay and multiplayer">Gentle (long pauses)</option><option value="long" title="Only pauses over 2.5 s, shortened to about 1 s: the lightest touch">Long pauses only</option><option value="natural">Natural</option><option value="tight">Tight</option><option value="jump">Jump cut</option><option value="custom">Custom</option></select>
- <button class="ib" id="bt-retake" title="Strike earlier attempts of repeated sentences">Retakes</button>
- <button class="ib" id="bt-exp" title="Export transcript"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Export</button>
+ <button class="ib" id="bt-retake" title="Find earlier attempts of repeated sentences and stumbles like &quot;the the&quot; (shown in orange; click again to strike them)">Retakes</button>
+ </span><span class="grp">
  <button class="ib on" id="bt-prev" title="Live preview: playback skips struck words (nothing changes on the timeline)">▶ Preview</button>
  <button class="ib" id="bt-live" title="Instant cuts: text you delete (Delete / C) is cut from the timeline right away, like Premiere. Ctrl+Z in Premiere undoes. Fillers/Pauses/Retakes still use Apply cuts.">⚡ Live</button>
  <button class="ib" id="bt-clr" title="Un-strike every word and pause">Clear</button>
  <button class="ib" id="bt-hist" title="Versions saved before each Apply — reopen any of them, even after restarting Premiere"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 103-6.7L3 8"/><path d="M3 3v5h5M12 7v5l3 2"/></svg>History</button>
+ <button class="ib" id="bt-exp" title="Export transcript"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>Export</button>
+ </span>
 </div>
 <div id="menu">
  <h4>Speech model</h4>
@@ -165,6 +172,11 @@ select{background:#141414;color:var(--text);border:1px solid #3a3a3a;border-radi
  <div style="color:var(--dim);font-size:11px;margin:2px 0 4px">Lines break at natural places (sentence ends, commas) and never end on words like "the", "to" or "my".</div>
  <button class="ib pri" id="bt-captrack" style="width:100%;margin-top:6px" title="Make captions from the transcript and put them on a new caption track in this sequence">Add captions to timeline</button>
 </div>
+<div id="keysm" class="pop" style="width:280px"><h4>Shortcuts</h4>
+ <div class="keys"><b>Click</b><span>select a word · jumps the playhead there</span><b>Shift+click</b><span>extend the selection</span><b>Delete / C</b><span>cut the selected words (Shift = leave a gap in Live)</span>
+ <b>Alt+click</b><span>strike / un-strike one word</span><b>Double-click</b><span>fix a word's spelling</span><b>[…]</b><span>click a pause to cut it</span>
+ <b>Ctrl+X, Ctrl+V</b><span>move text: cut, click where it goes, paste</span><b>Drag</b><span>drag selected words to move them</span>
+ <b>Ctrl+Z / Ctrl+Y</b><span>undo / redo</span><b>Ctrl+F</b><span>search</span><b>Ctrl + / −</b><span>bigger / smaller text</span><b>Esc</b><span>cancel a move</span></div></div>
 <div id="histm" class="pop" style="width:300px"><h4>History</h4><div id="hlist" style="max-height:260px;overflow:auto"></div>
  <div style="color:var(--dim);font-size:11px;margin-top:6px">A copy of the sequence is saved in the <b>WordCut History</b> bin before each Apply. Open one to go back; the newer version stays too, so you can go forward again.</div></div>
 <div id="prog"><div class="row"><span id="ptxt">Starting…</span><span><span id="peta"></span> <button class="ib" id="bt-cancel" style="height:20px;margin-left:6px">Cancel</button></span></div><div class="trk"><div class="fill" id="pfill"></div></div></div>
@@ -209,7 +221,8 @@ function tc(t){ const f = (ctx && ctx.fps) || 30, fr = Math.round(Math.max(0, t)
   return p(Math.floor(s / 3600)) + ":" + p(Math.floor(s / 60) % 60) + ":" + p(s % 60) + ":" + p(ff); }
 const dur = s => { s = Math.round(s); return s >= 3600 ? Math.floor(s/3600) + "h " + Math.floor(s%3600/60) + "m" : s >= 60 ? Math.floor(s/60) + "m " + (s%60) + "s" : s + "s"; };
 const norm = s => s.toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, "").trim();
-const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+/* also used inside title="…": a clip name or reason with a quote mark used to break the line it was on */
+const esc = s => (s = String(s), /[&<>"]/.test(s) ? s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") : s);
 
 /* ---------- per-sequence storage (file captured at schedule time → never written to the wrong sequence) ---------- */
 function storeFile(c){ c = c || ctx; if (!c) return null;
@@ -222,15 +235,18 @@ function storeFile(c){ c = c || ctx; if (!c) return null;
   return want; }
 /* Saving is split: the small edit state (words, cuts) is written on every change; the big audio data (loudness + voice
    detector, MBs) only when it actually changed. Both are written in the background so editing never stutters. */
-let envSaved = new WeakMap(), rotT = {};
+let envSaved = new WeakMap(), rotT = {}, lastBody = new Map();
 function writeNow(job, sync){ if (!job) return; try { fs.mkdirSync(path.dirname(job.f), { recursive: true });
-    const put = (f, txt) => { if (sync) fs.writeFileSync(f, txt); else { const tmp = f + ".tmp"; fs.writeFile(tmp, txt, e => { if (!e) fs.rename(tmp, f, () => {}); }); } };
+    const put = (f, txt) => { if (sync) fs.writeFileSync(f, txt); else { const tmp = f + ".tmp"; fs.writeFile(tmp, txt, e => { if (!e) fs.rename(tmp, f, e2 => { if (e2) lastBody.delete(f); }); else lastBody.delete(f); }); } };
     /* crash-safe: before overwriting, keep the previous saves as .bak1-.bak3 (rotated at most once a minute) */
-    try { const now = Date.now(); if (fs.existsSync(job.f) && now - (rotT[job.f] || 0) > 60000) { rotT[job.f] = now;
+    /* nothing changed since the last save (or since it was opened): don't rewrite it. Opening a sequence used to rewrite its
+       save and push the backups along, so three openings in a row could replace all three real backups with copies of the same thing */
+    const body = JSON.stringify(Object.assign({}, job.d, { saved: 0 })), same = lastBody.get(job.f) === body;
+    if (!same) try { const now = Date.now(); if (fs.existsSync(job.f) && now - (rotT[job.f] || 0) > 60000) { rotT[job.f] = now;
         /* renames, not copies: copying a 40 MB save three times froze the panel for a moment every minute */
         const mv = (a, b) => { try { if (fs.existsSync(a)) fs.renameSync(a, b); } catch (e) {} };
         mv(job.f + ".bak2", job.f + ".bak3"); mv(job.f + ".bak1", job.f + ".bak2"); mv(job.f, job.f + ".bak1"); } } catch (e) {}
-    put(job.f, JSON.stringify(job.d));
+    if (!same) { put(job.f, body.replace('"saved":0', '"saved":' + (+job.d.saved || Date.now()))); lastBody.delete(job.f); lastBody.set(job.f, body); if (lastBody.size > 3) lastBody.delete(lastBody.keys().next().value); }
     if (job.env && envSaved.get(job.env.ref) !== job.f) { envSaved.set(job.env.ref, job.f); put(job.f + ".env", JSON.stringify(job.env.d)); } }
   catch (e) { st("Could not save: " + e.message); } }
 function save(){ if (!ctx || !words.length) return;
@@ -242,7 +258,7 @@ function flushSave(){ clearTimeout(saveT); writeNow(pendingSave, true); pendingS
 function restore(){
   words = []; pool = []; envM = []; clips = []; env = []; sils = []; undoS = []; redoS = []; curIdx = -1;
   const f = storeFile();
-  const readSave = () => { for (const g of [f, f + ".bak1", f + ".bak2", f + ".bak3"]) { try { if (fs.existsSync(g)) { const d = JSON.parse(fs.readFileSync(g, "utf8")); if (g !== f) setTimeout(() => st("Main save was damaged - restored the backup from " + new Date(d.saved).toLocaleString()), 300); return d; } } catch (e) {} } return null; };
+  const readSave = () => { for (const g of [f, f + ".bak1", f + ".bak2", f + ".bak3"]) { try { if (fs.existsSync(g)) { const txt = fs.readFileSync(g, "utf8"), d = JSON.parse(txt); if (g === f) { lastBody.delete(f); lastBody.set(f, txt.replace(/"saved":\d+/, '"saved":0')); } if (g !== f) setTimeout(() => st("Main save was damaged - restored the backup from " + new Date(d.saved).toLocaleString()), 300); return d; } } catch (e) {} } return null; };
   const d0 = f ? readSave() : null;
   if (d0) try { const d = d0;
     words = (d.words || []).map(w => { delete w.lv; return w; }); clips = d.clips || []; env = d.env || []; sils = d.sils || []; pool = d.pool || []; envM = d.envM || [];
@@ -276,17 +292,25 @@ async function loadTracks(){
   if (!words.length && mode === "seq") autoFromSource(r.seqId);
   if (words.length && mode === "seq" && !seeded.has(r.seqId)) { seeded.add(r.seqId); try { stampMedia(); mtxSave(clips, +$("sstream").value || 0, $("smodel").value, true); } catch (e) {} }   // sequences transcribed before the cache existed still feed it
 }
+/* Out of sight = nothing to follow: inside AssetFlow the WordCut tab stays loaded after you switch to another page, and it kept
+   asking Premiere for the playhead ~7 times a second and re-checking the timeline every 1.5 s. Those calls share Premiere's
+   script queue with AssetFlow and Premiere itself (your log: getPlayhead often 1-2 s, once 25 s). Now it pauses until you come back. */
+let awayT = 0, awayV = false;
+function away(){ if (document.hidden) return true; const now = performance.now(); if (now - awayT < 400) return awayV; awayT = now; let v = false;
+  try { const f = window.frameElement; v = !!f && !f.getClientRects().length; } catch (e) {} return awayV = v; }
+let phLast = "", phMoved = 0;
 let pollBusy = false, lastPoll = 0, pollPause = 0, jumpBusy = false, jumpNext = null;
 // jumping to a word: never queue behind the background polls, and if you click again before Premiere answers only the latest click is sent
-function jumpTo(sec){ pollPause = Date.now() + 800; if (typeof ph === "object") ph = { t: +sec, at: performance.now(), playing: ph.playing }; if (jumpBusy) { jumpNext = sec; return; } jumpBusy = true;
+function jumpTo(sec){ pollPause = Date.now() + 800; phMoved = Date.now(); if (typeof ph === "object") ph = { t: +sec, at: performance.now(), playing: ph.playing }; if (jumpBusy) { jumpNext = sec; return; } jumpBusy = true;
   cs.evalScript("wc_setPlayhead(" + sec + ")", () => { jumpBusy = false; if (jumpNext != null) { const n = jumpNext; jumpNext = null; jumpTo(n); } }); }
 async function poll(){
   if (Date.now() < pollPause || jumpBusy) return;
-  if (mode === "src") { if (pollBusy || document.hidden || !srcItem) return; pollBusy = true; try { const v = await call("wc_srcPos"); if (/^[\d.]+$/.test(v || "")) follow(+v); } catch (e) {} return; }
-  if (pollBusy || syncBusy || document.hidden || inflight > 0 || applying) return;
-  if (Date.now() - lastPoll < (Date.now() - lastEdit < 4000 ? 1000 : 150)) return; lastPoll = Date.now(); pollBusy = true;
+  if (mode === "src") { if (pollBusy || away() || !srcItem) return; pollBusy = true; try { const v = await call("wc_srcPos"); if (/^[\d.]+$/.test(v || "")) follow(+v); } catch (e) {} return; }
+  if (pollBusy || syncBusy || away() || inflight > 0 || applying) return;
+  /* playhead standing still for 3 s: ask 2-3 times a second instead of ~7 (every ask waits in Premiere's one script queue) */
+  if (Date.now() - lastPoll < (Date.now() - lastEdit < 4000 ? 1000 : Date.now() - phMoved > 3000 ? 400 : 150)) return; lastPoll = Date.now(); pollBusy = true;
   try { const v = await call("wc_getPlayhead"); if (!/^-?[\d.e+-]+\|\S+$/.test(v || "")) return;   // Premiere busy / no sequence: ignore
-    const [t, id] = v.split("|");
+    const [t, id] = v.split("|"); if (t !== phLast) { phLast = t; phMoved = Date.now(); }
     if (ctx && id !== ctx.seqId && !busy && !applying) { if (pendingSwitch === id) { pendingSwitch = null; flushSave(); return loadTracks(); } pendingSwitch = id; return; }
     pendingSwitch = null; noteHead(+t); follow(+t);
   } catch (e) {}
@@ -301,7 +325,7 @@ let waveRaf = 0, curEl = null;
 let ph = { t: -1, at: 0, playing: false }, phT = 0;
 function noteHead(t){ const now = performance.now(), dw = (now - ph.at) / 1000, dt = t - ph.t;
   ph = { t, at: now, playing: ph.t >= 0 && dt > 0.01 && dt < dw * 1.6 + 0.25 }; if (ph.playing && !phT) phT = setTimeout(headTick, 100); }
-function headTick(){ phT = 0; if (!ph.playing || document.hidden) return; const el = (performance.now() - ph.at) / 1000; if (el > 4) return;   /* no answer for 4 s: stop guessing */
+function headTick(){ phT = 0; if (!ph.playing || away()) return; const el = (performance.now() - ph.at) / 1000; if (el > 4) return;   /* no answer for 4 s: stop guessing */
   follow(ph.t + el, true); phT = setTimeout(headTick, 100); }
 function follow(t, guess){ if (!guess) previewSkip(t); if (t >= 0 && Math.abs(t - lastT) > 0.03) { lastT = t; if (!waveRaf) waveRaf = requestAnimationFrame(() => { waveRaf = 0; drawWave(); }); } if (!words.length || !(t >= 0)) return;
   t += 0.5 / ((ctx && ctx.fps) || 30);
@@ -463,7 +487,7 @@ async function addNewClips(){ if (busy || mode !== "seq" || !ctx || !fs.existsSy
     } catch (e) { words = oldW; pool = oldP; clips = oldC; env = oldE; envM = E0; N.forEach(o => txTried.delete(ckey(o.C))); st("Adding new clips failed: " + (e.message || e)); } };
   try { E.stdin.write("model:" + modelN + "\n" + jf + "\n"); } catch (e) { engCb = null; busy = false; $("bt-tx").disabled = false; $("prog").classList.remove("show"); st("Could not start the engine: " + e.message); } }
 let quickSig = "", doneSig = "", quickStable = 0, syncBusy = false, lastEdit = 0;
-setInterval(() => resync(true), 1500);
+setInterval(() => { if (!away()) resync(true); }, 1500);
 /* ---------- waveform preview (optional) ---------- */
 const WIN = 12;
 function drawWave(){
@@ -496,13 +520,38 @@ function renderLater(){ clearTimeout(rIdleT); rIdleT = setTimeout(() => { if (Da
 function patchCut(gone){ const tx = $("tx");
   for (const u of gone) { const el = ELM.get(u) || tx.querySelector('.w[data-u="' + u + '"]'); ELM.delete(u); if (!el || !el.isConnected) continue; const nx = el.nextSibling; if (nx && nx.nodeType === 3) nx.remove(); el.remove(); }
   for (const k of (gone.z || [])) { const el = tx.querySelector('.gap[data-z="' + k + '"]'); if (!el) continue; const nx = el.nextSibling; if (nx && nx.nodeType === 3) nx.remove(); el.remove(); } paintSel(); updateSaved(); renderLater(); }
+/* Each paragraph on screen remembers the HTML it was drawn from (el._h). render() builds the new HTML per paragraph and swaps
+   only the ones that differ. Anything else that changes the transcript on screen (instant cuts, moves, retyping, Live marks)
+   is noticed by the observer below, which marks that paragraph as stale so the next render redraws it. */
+const MODELC = new Set(["w", "x", "lv", "on", "f", "fix", "rv", "cs", "gap"]);
+const segCls = c => String(c || "").split(/\s+/).filter(k => MODELC.has(k)).sort().join(" ");
+let segFull = true;
+function segDirty(recs){ const tx = $("tx");
+  for (const r of recs) { const n = r.target; if (n === tx) { if (r.type === "childList") segFull = true; continue; }
+    if (r.type === "attributes" && segCls(r.oldValue) === segCls(n.getAttribute && n.getAttribute("class"))) continue;   /* selection / playhead / search marks */
+    const el = n.nodeType === 1 ? n : n.parentElement, sg = el && el.closest && el.closest(".seg");
+    if (sg && sg.parentNode === tx) sg._h = null; else segFull = true; } }
+const SEGMO = new MutationObserver(segDirty);
+SEGMO.observe($("tx"), { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class"], attributeOldValue: true });
+function segSync(tx, SG){ segDirty(SEGMO.takeRecords());
+  const K = tx.children; let full = segFull || !ELM.size || !tx.firstChild, a = 0, b = 0;
+  if (!full) { const n = K.length, m = SG.length; while (a < n && a < m && K[a]._h === SG[a]) a++; while (b < n - a && b < m - a && K[n - 1 - b]._h === SG[m - 1 - b]) b++;
+    if ((n - a - b) + (m - a - b) > 400 && (n - a - b) + (m - a - b) > m / 2) full = true;
+    else if (n - a - b || m - a - b) {
+      for (let q = n - a - b; q > 0; q--) { const el = K[a]; for (const w of el.getElementsByClassName("w")) ELM.delete(+w.dataset.u); el.remove(); }
+      const T = document.createElement("template"); T.innerHTML = SG.slice(a, m - b).join("");
+      Array.prototype.forEach.call(T.content.children, (el, q) => { el._h = SG[a + q]; for (const w of el.getElementsByClassName("w")) ELM.set(+w.dataset.u, w); });
+      tx.insertBefore(T.content, K[a] || null); } }
+  if (full) { const top = tx.scrollTop; tx.innerHTML = SG.join(""); tx.scrollTop = top; ELM = new Map(); for (const el of tx.getElementsByClassName("w")) ELM.set(+el.dataset.u, el);
+    for (let q = 0; q < K.length; q++) K[q]._h = SG[q]; }
+  SEGMO.takeRecords(); segFull = false; }
 function render(){
   const tx = $("tx"); clearTimeout(rIdleT); if (words.length) ensureUids();
   if (!words.length) { tx.innerHTML = EMPTY; updateSaved(); return; }
   const brk = +$("pbrk").value || 1.2, S = sils.map((z, k) => ({ ...z, k })).filter(z => !z.gone).sort((a, b) => a.s - b.s);
-  let html = "", seg = null, si = 0;
+  const SG = []; let seg = null, si = 0;
   let lastName = null;
-  const flush = () => { if (!seg) return; const nm = seg.name !== lastName || seg.first ? seg.name : ""; lastName = seg.name; html += '<div class="seg"><div class="spk" title="' + esc(seg.name) + '">' + esc(nm) + '</div><div><div class="tc">' + tc(seg.s) + " - " + tc(seg.e) + '</div><div class="txt">' + seg.h + "</div></div></div>"; seg = null; };
+  const flush = () => { if (!seg) return; const nm = seg.name !== lastName || seg.first ? seg.name : ""; lastName = seg.name; SG.push('<div class="seg"><div class="spk" title="' + esc(seg.name) + '">' + esc(nm) + '</div><div><div class="tc">' + tc(seg.s) + " - " + tc(seg.e) + '</div><div class="txt">' + seg.h + "</div></div></div>"); seg = null; };
   words.forEach((w, i) => {
     const p = words[i-1];
     let chips = "";
@@ -514,8 +563,8 @@ function render(){
   });
   while (si < S.length) { const z = S[si++]; if (seg) seg.h += '<span class="gap' + (z.on ? " on" : "") + (z.lv ? " lv" : "") + '" data-z="' + z.k + '">[…]</span> '; }
   flush();
-  /* same transcript as on screen: keep the page as it is (rebuilding 20,000 words froze the panel for up to a second) */
-  if (html !== render.last || !tx.firstChild || !ELM.size) { render.last = html; const top = tx.scrollTop; tx.innerHTML = html; tx.scrollTop = top; ELM = new Map(); for (const el of tx.getElementsByClassName("w")) ELM.set(+el.dataset.u, el); }
+  /* only the paragraphs that changed are redrawn: striking one word used to rebuild all 30,000 words (0.2 s here, about 1 s on a slow PC) */
+  segSync(tx, SG);
   { const cw = words[curIdx], ce = cw && ELM.get(cw.uid); tx.querySelectorAll(".w.cur").forEach(e => { if (e !== ce) e.classList.remove("cur"); }); if (ce) ce.classList.add("cur"); } if (selA != null && (selA >= words.length || selB >= words.length)) selA = selB = null; paintSel();
   updateSaved(); if ($("find").value.trim()) search(true);
 }
@@ -737,7 +786,11 @@ function selEls(rg){ const tx = $("tx"), out = []; if (!tx.contains(rg.commonAnc
   for (; cur; cur = tw.nextNode()) { if (rg.intersectsNode(cur)) { started = true; out.push(cur); } else if (started) break; }
   return out; }
 $("bt-menu").onclick = e => { e.stopPropagation(); $("menu").classList.toggle("show"); };
-document.addEventListener("click", e => { if (!e.target.closest("#menu,#bt-menu")) $("menu").classList.remove("show"); if (!e.target.closest("#expm,#bt-exp")) $("expm").classList.remove("show"); if (!e.target.closest("#histm,#bt-hist")) $("histm").classList.remove("show"); });
+document.addEventListener("click", e => { if (!e.target.closest("#menu,#bt-menu")) $("menu").classList.remove("show"); if (!e.target.closest("#expm,#bt-exp")) $("expm").classList.remove("show"); if (!e.target.closest("#histm,#bt-hist")) $("histm").classList.remove("show"); if (!e.target.closest("#keysm,#bt-keys")) $("keysm").classList.remove("show"); });
+$("bt-keys").onclick = e => { e.stopPropagation(); $("keysm").classList.toggle("show"); };
+/* menus open just under the toolbar, however many rows it wraps to (they used to cover the buttons on a narrow panel) */
+function placePops(){ const y = Math.round($("bar2").getBoundingClientRect().bottom + 4); document.querySelectorAll("#menu,.pop").forEach(p => { p.style.top = y + "px"; p.style.maxHeight = Math.max(160, innerHeight - y - 8) + "px"; p.style.overflow = "auto"; }); }
+window.addEventListener("resize", placePops); document.addEventListener("click", () => requestAnimationFrame(() => { if (document.querySelector("#menu.show,.pop.show")) placePops(); }), true); placePops();
 $("bt-hist").onclick = e => { e.stopPropagation(); showHist(); $("histm").classList.toggle("show"); };
 $("bt-exp").onclick = e => { e.stopPropagation(); $("expm").classList.toggle("show"); };
 $("sdb").addEventListener("input", () => $("sauto").checked = false);
@@ -1054,12 +1107,12 @@ function saveAnalysis(){ setTimeout(() => { try { const R = buildRanges();
 function isFill(w){ return w.f || FILLERS.has(w.w.toLowerCase().replace(/[^a-z]/g, "")); }
 /* Only remove an "uh" that has a little silence on BOTH sides. An "uh" glued to the next word ("I think uh-we")
    can't be cut cleanly: removing it slams two words together, which sounds worse than the "uh". */
-function fillerCuttable(w){ const i = words.indexOf(w), pv = words[i-1] && words[i-1].c === w.c && !isFill(words[i-1]) ? words[i-1] : null, nx = words[i+1] && words[i+1].c === w.c && !isFill(words[i+1]) ? words[i+1] : null;
+function fillerCuttable(w, i){ if (i == null || words[i] !== w) i = words.indexOf(w); const pv = words[i-1] && words[i-1].c === w.c && !isFill(words[i-1]) ? words[i-1] : null, nx = words[i+1] && words[i+1].c === w.c && !isFill(words[i+1]) ? words[i+1] : null;
   const before = pv ? onsetOf(w) - offsetOf(pv) : 1, after = nx ? onsetOf(nx) - offsetOf(w) : 1;
   return before >= 0.08 && after >= 0.08; }
-$("bt-fill").onclick = () => { mark(); const F = words.filter(isFill);
+$("bt-fill").onclick = () => { mark(); const FI = new Map(); words.forEach((w, i) => { if (isFill(w)) FI.set(w, i); }); const F = [...FI.keys()];   /* index kept: looking each filler up again scanned the whole transcript per filler */
   if (F.length && F.some(w => w.x)) { F.forEach(w => w.x = false); render(); return st("Fillers kept (un-struck)"); }
-  let n = 0, kept = 0; F.forEach(w => { if (fillerCuttable(w)) { w.x = true; n++; } else kept++; }); render();
+  let n = 0, kept = 0; F.forEach(w => { if (fillerCuttable(w, FI.get(w))) { w.x = true; n++; } else kept++; }); render();
   st(n + " fillers struck" + (kept ? " · " + kept + " left in because they run straight into a word (cutting them sounds abrupt)" : "") + " · click Fillers again to undo"); };
 $("bt-resync") && ($("bt-resync").onclick = () => { hardSync(); });
 $("bt-clear").onclick = () => { mark(); words.forEach(w => { w.x = false; w.rv = 0; }); sils.forEach(z => z.on = false); render(); };
@@ -1148,11 +1201,13 @@ function replaceAll(){ const to = $("repl").value.trim(); if (!hits.length) retu
 $("s-repl").onclick = replaceAll; $("repl").onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") replaceAll(); };
 /* ---------- search: highlight, ▲▼ navigation, result list, strike all ---------- */
 let hits = [], hitPos = 0;
+/* each word's search form is worked out once (search re-runs after every edit while the search box has text) */
+const NWC = new WeakMap(); function normW(w){ const c = NWC.get(w); if (c && c.w === w.w) return c.t; const t = norm(w.w); NWC.set(w, { w: w.w, t }); return t; }
 function search(keep){
   const q = norm($("find").value).split(/\s+/).filter(Boolean); hits = [];
   document.querySelectorAll(".w.hit").forEach(el => el.classList.remove("hit", "now"));
   if (!q.length) { $("snav").classList.remove("show"); $("results").classList.remove("show"); return; }
-  const W = words.map((w, i) => ({ t: norm(w.w), i })).filter(o => o.t && !words[o.i].f);
+  const W = []; for (let i = 0; i < words.length; i++) { const w = words[i]; if (w.f) continue; const t = normW(w); if (t) W.push({ t, i }); }
   for (let k = 0; k + q.length <= W.length; k++) { let ok = true;
     for (let m = 0; m < q.length; m++) { const t = W[k+m].t; if (m === q.length - 1 ? !t.startsWith(q[m]) : t !== q[m]) { ok = false; break; } }
     if (ok) hits.push(W.slice(k, k + q.length).map(o => o.i)); }
@@ -1184,7 +1239,20 @@ $("bt-retake").onclick = () => { if (words.some(w => w.rv)) { mark(); let n = 0;
   for (let k = 0; k < S.length; k++) for (let j = k + 1; j <= Math.min(k + 3, S.length - 1); j++) { const A = T[k], B = T[j]; if (A.length < 3 || B.length < 3) continue;
     const h = Math.min(3, A.length, B.length), setB = new Set(B);
     if (A.slice(0, h).join(" ") === B.slice(0, h).join(" ") && A.filter(t => setB.has(t)).length / A.length >= 0.6 && !S[k].every(i => words[i].x)) { S[k].forEach(i => words[i].rv = 1); n++; break; } }
-  render(); st(n ? n + " possible retake(s) highlighted in orange — click Retakes again to strike them, or Alt+click words to keep" : "No repeated takes found"); };
+  const m = stutters(); render();
+  st(n || m ? [n ? n + " possible retake(s)" : "", m ? m + " stumble(s) like \u201cthe the\u201d" : ""].filter(Boolean).join(" and ") + " highlighted in orange — click Retakes again to strike them, or Alt+click words to keep" : "No repeated takes found"); };
+/* stumbles inside a sentence: "the the", "we're going to we're going to". The FIRST copy is highlighted (same as retakes:
+   nothing is cut until you click Retakes again). A single repeated word only counts for small filler-like words, so
+   "very very", "no no" or "go go go" are never touched ("we we we go" keeps one "we"); a repeat must follow straight on (under 0.6 s apart). */
+const STUT1 = new Set(["the","a","an","i","i'm","to","and","we","it","it's","is","that","of","in","my","you","so","but","this","he","she","they","on","for","with","what","if","like","just","be","was","are","our","your","his","their","there"]);
+function stutters(){ let m = 0; const N = words.map(w => norm(w.w).replace(/'$/, ""));
+  for (let i = 0; i < words.length; i++) { if (words[i].x || words[i].rv || words[i].f) continue;
+    for (let n = 4; n >= 1; n--) { const j = i + n; if (j + n > words.length) continue; let ok = true;
+      for (let q = 0; q < n && ok; q++) { const A = words[i + q], B = words[j + q]; ok = !!N[i + q] && N[i + q] === N[j + q] && A.c === words[i].c && B.c === words[i].c && !A.x && !B.x && !A.f && !B.f; }
+      if (!ok || words[j].s - words[j - 1].e > 0.6 || /[.?!]$/.test(words[j - 1].w)) continue;   /* "...the army. The army is..." is two sentences */
+      const W = N.slice(i, i + n); if (W.every(x => x === W[0]) && (n > 1 || !STUT1.has(W[0]))) continue;   /* "go go", "no no no", "very very" */
+      for (let q = 0; q < n; q++) words[i + q].rv = 1; m++; i += n - 1; break; } }
+  return m; }
 function exportWords(edited){
   const R = edited ? buildRanges() : [], sh = t => R.reduce((a, r) => a + (r[1] <= t ? r[1] - r[0] : 0), 0);
   return words.filter(w => !w.f && !(edited && w.x)).map(w => ({ w: w.w, s: w.s - sh(w.s), e: w.e - sh(w.e), c: w.c, p: w.p, m: w.m, me: w.me })); }

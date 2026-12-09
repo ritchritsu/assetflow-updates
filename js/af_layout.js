@@ -57,8 +57,8 @@ function xyMode(){ if (XYMODE) return XYMODE; const host = document.getElementBy
 window._afXY = function(el, e){ const W = el.clientWidth || 1, H = el.clientHeight || 1, r = el.getBoundingClientRect(), z = zoomOf(el), k = Math.abs(z - 1) < 1e-3 || xyMode() === 1 ? 1 : z;
   return [(e.clientX / k - r.left) * W / (r.width || W), (e.clientY / k - r.top) * H / (r.height || H), W, H]; };
 
-const SUM = { "aft-caps": "word-by-word or editable", "aft-sfx": "whooshes lined up on cuts", "aft-mus": "song ends exactly on time", "aft-batch": "one setting on many clips", "aft-fitc": "fit or fill the frame", "aft-unnest": "nest back into clips", "aft-clean": "unused items, tidy bins", "aft-relink": "find missing media", "aft-export": "many presets in one go", "aft-wc": "edit by transcript" };
-const GROUPS = [["On the timeline", ["aft-caps", "aft-sfx", "aft-mus", "aft-batch", "aft-fitc", "aft-unnest"]], ["Project", ["aft-clean", "aft-relink"]], ["Export", ["aft-export"]], ["Apps", ["aft-wc"]]];
+const SUM = { "aft-caps": "word-by-word or editable", "aft-sfx": "whooshes lined up on cuts", "aft-loud": "punch in on shouts and hits", "aft-bleep": "silence + bleep bad words", "aft-mus": "song ends exactly on time", "aft-batch": "one setting on many clips", "aft-fitc": "fit or fill the frame", "aft-unnest": "nest back into clips", "aft-clean": "unused items, tidy bins", "aft-relink": "find missing media", "aft-export": "many presets in one go", "aft-wc": "edit by transcript" };
+const GROUPS = [["On the timeline", ["aft-caps", "aft-sfx", "aft-loud", "aft-bleep", "aft-mus", "aft-batch", "aft-fitc", "aft-unnest"]], ["Project", ["aft-clean", "aft-relink"]], ["Export", ["aft-export"]], ["Apps", ["aft-wc"]]];
 function tools(){
   const box = document.getElementById("aft-cards"); if (!box) return false;
   if (!GROUPS.every(([, ids]) => ids.every(id => document.getElementById(id)))) return false;
@@ -105,13 +105,43 @@ function markers(){ const inp = document.getElementById("mkr-color-filter"); if 
   const box = document.createElement("div"); box.className = "afl-mk"; box.innerHTML = C.map(([n, c], i) => '<button data-i="' + i + '" title="Only ' + n + ' markers (click again for all)" style="background:' + c + '"></button>').join("");
   inp.style.display = "none"; inp.parentNode.appendChild(box);
   box.querySelectorAll("button").forEach(b => b.onclick = () => { const off = inp.value === b.dataset.i; inp.value = off ? "" : b.dataset.i; box.querySelectorAll("button").forEach(x => x.classList.toggle("on", x === b && !off)); inp.dispatchEvent(new Event("input", { bubbles: true })); });
+  markers2();
   return true; }
+/* Markers page: a real page header, click a timecode to jump the playhead there, an empty state that says how to add one,
+   and export buttons that only light up when there is something to export */
+function markers2(){ const pnl = document.getElementById("markers-panel"), list = document.getElementById("mkr-list"); if (!pnl || !list || pnl.dataset.afl2) return; pnl.dataset.afl2 = "1";
+  const st = document.createElement("style"); st.textContent = "#markers-panel .cap-section+.cap-section{margin-top:10px}#markers-panel .afl-mk-h{font-size:14px;font-weight:600;color:var(--text);margin:0 0 2px;text-transform:none;letter-spacing:0}#markers-panel .afl-mk-hint{font-size:10.5px;color:var(--text3);line-height:1.5;margin-bottom:8px}#mkr-seq-card{padding:5px 10px!important}#markers-panel .mkr-tc{cursor:pointer;border-radius:4px;padding:1px 3px}#markers-panel .mkr-tc:hover{background:rgba(10,132,255,.18);color:var(--accent)}#markers-panel .mkr-export-btn:disabled{opacity:.35;cursor:default}#markers-panel .mkr-export-row{flex-wrap:wrap}#markers-panel .mkr-export-btn{min-width:90px}";
+  document.head.appendChild(st);
+  const ts = pnl.querySelectorAll(".cap-section-title");
+  if (ts[0]) { ts[0].textContent = "Markers"; ts[0].classList.add("afl-mk-h"); const h = document.createElement("div"); h.className = "afl-mk-hint"; h.textContent = "Every marker on the open sequence. Click a timecode to jump there. Tick markers to export them or copy them as YouTube chapters."; ts[0].after(h); }
+  const sc = document.getElementById("mkr-seq-card"), rb = document.getElementById("mkr-refresh-btn");
+  if (sc && rb) { const w = document.createElement("div"); w.style.cssText = "display:flex;gap:6px;align-items:stretch"; sc.before(w); w.appendChild(sc); w.appendChild(rb); sc.style.flex = "1"; sc.style.minWidth = "0"; rb.style.marginLeft = "0"; if (ts[1]) ts[1].parentNode.style.display = "none"; }
+  else if (ts[1]) ts[1].style.display = "none";
+  list.addEventListener("click", e => { const tc = e.target.closest(".mkr-tc"); if (!tc) return; e.stopPropagation(); const row = tc.closest(".mkr-item"), i = row ? +row.dataset.idx : NaN; if (!(i >= 0) || typeof evalScript !== "function") return;
+    evalScript('(function(i){var s=app.project.activeSequence;if(!s)return"0";var a=[],m=s.markers.getFirstMarker();while(m){a.push(m);m=s.markers.getNextMarker(m);}a.sort(function(x,y){return x.start.seconds-y.start.seconds});if(!a[i])return"0";s.setPlayerPosition(a[i].start.ticks);return"1"})(' + i + ')', () => {}); }, true);
+  const sync = () => { const has = !!list.querySelector(".mkr-item"); pnl.querySelectorAll(".mkr-export-btn").forEach(b => { b.disabled = !has; b.title = has ? "" : "Load markers first (\u21ba Refresh)"; });
+    list.querySelectorAll(".mkr-tc").forEach(t => { if (!t.title) t.title = "Jump the playhead here"; });
+    const em = list.querySelector(".mkr-empty"); if (em && /^No markers on this sequence yet\.$/.test(em.textContent)) em.innerHTML = "No markers on this sequence yet.<br><span style=\"font-size:10px\">Press <b>M</b> in Premiere's timeline to add one, then \u21ba Refresh.</span>"; };
+  new MutationObserver(sync).observe(list, { childList: true }); const row = pnl.querySelector(".mkr-export-row"); if (row) new MutationObserver(sync).observe(row, { childList: true }); sync(); }
+/* Every page title starts with the same icon as its sidebar button, so the page you land on matches the one you clicked */
+const HEADS = [["aft-nav", "#aft-panel .aft-h"], ["afa-nav", "#afa-panel .afa-h"], ["afe-nav", "#afe-panel .afe-h"], ["afk-nav", "#afk-panel .afk-h"], ["afv-nav", "#afv-panel .afv-h"],
+  ["afr-nav", "#afr-panel .afr-h"], ["afl-nav", "#afl-panel .afl-h"], ["afx-nav-qc", "#afx-qc .afx-sec h3"], ["markers-nav-item", "#markers-panel .afl-mk-h"]];
+function heads(){ let all = true; for (const [nav, sel] of HEADS) { const n = document.getElementById(nav), h = document.querySelector(sel); if (!n || !h) { all = false; continue; } if (h.dataset.aflIco) continue;
+    const e = n.querySelector(".cat-emoji"), ico = e ? e.textContent.trim() : ""; h.dataset.aflIco = "1"; if (!ico || /^\p{Extended_Pictographic}/u.test(h.textContent.trim())) continue;
+    h.insertBefore(document.createTextNode(ico + " "), h.firstChild); if (sel.indexOf("h3") > 0) h.style.fontSize = "14px"; } return all; }
+/* Empty pages say what to do next, instead of the same "Nothing here yet" everywhere */
+(function(){ const se = window.showEmpty; if (typeof se !== "function" || se._afl) return;
+  const W = function(kind){ const r = se.apply(this, arguments); try { if (kind === "category") { const c = typeof currentCat !== "undefined" ? currentCat : "";
+      const T = { favorites: ["\u2b50", "No favorites yet", "Click the \u2606 on any card (or right-click \u203a Toggle Favorite) to keep it here."],
+        recent: ["\ud83d\udd52", "Nothing used yet", "Assets you put into Premiere show up here, newest first."] }[c] || ["\ud83d\udced", "Nothing here yet", "No files of this kind in your library folders yet. Add some, then press R (or \u21bb at the top) to rescan."];
+      const i = document.getElementById("empty-icon"), t = document.getElementById("empty-title"), d = document.getElementById("empty-desc"); if (i) i.textContent = T[0]; if (t) t.textContent = T[1]; if (d) d.textContent = T[2]; } } catch (e) {} return r; };
+  W._afl = 1; window.showEmpty = W; })();
 /* On a tool page the library's search box, card-size and sort bars do nothing: they step aside so the page gets their room (about a third more on a small panel) */
-const TOOLP = ["afx-qc", "afl-panel", "afv-panel", "afk-panel", "aft-panel", "afa-panel", "afw-panel", "afe-panel", "afs-panel", "afp-panel", "afz-panel", "afi-panel", "afr-panel", "aftr-panel", "afg-panel", "afmm-panel", "markers-panel"], seen = new Set();
+const TOOLP = ["afx-qc", "afl-panel", "afv-panel", "afk-panel", "aft-panel", "afa-panel", "afw-panel", "afe-panel", "afs-panel", "afp-panel", "afz-panel", "afi-panel", "afr-panel", "aftr-panel", "afg-panel", "afmm-panel", "markers-panel", "freesound-panel", "downloader-panel", "versioning-panel"], seen = new Set();
 function chrome(){ const app = document.getElementById("app") || document.body, on = TOOLP.some(id => { const e = document.getElementById(id); return e && e.classList.contains("open"); }); if (app.classList.contains("afl-tool") !== on) app.classList.toggle("afl-tool", on); }
-function watchPages(){ if (!document.getElementById("afl-tool-css")) { const st = document.createElement("style"); st.id = "afl-tool-css"; st.textContent = ".afl-tool #search-wrap,.afl-tool #sort-bar{display:none!important}"; document.head.appendChild(st); }
+function watchPages(){ if (!document.getElementById("afl-tool-css")) { const st = document.createElement("style"); st.id = "afl-tool-css"; st.textContent = ".afl-tool #search-wrap,.afl-tool #sort-bar{display:none!important}#freesound-search-btn{flex:0 0 auto!important}#afx-qc-stop:disabled{display:none}"; document.head.appendChild(st); }
   TOOLP.forEach(id => { if (seen.has(id)) return; const e = document.getElementById(id); if (!e) return; seen.add(id); new MutationObserver(chrome).observe(e, { attributes: true, attributeFilter: ["class"] }); }); chrome(); return seen.size === TOOLP.length; }
 let rz = 0; window.addEventListener("resize", () => { clearTimeout(rz); rz = setTimeout(narrow, 80); });
 
-let n = 0; const iv = setInterval(() => { const a = sidebar(), b = tools(), c = markers(), d = watchPages(); narrow(); if ((a && b && c && d && n > 40) || ++n > 200) clearInterval(iv); }, 250);
+let n = 0; const iv = setInterval(() => { const a = sidebar(), b = tools(), c = markers(), d = watchPages(), e = heads(); narrow(); if ((a && b && c && d && e && n > 40) || ++n > 200) clearInterval(iv); }, 250);
 })();

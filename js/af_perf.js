@@ -120,17 +120,27 @@ let fs, path; try { fs = require("fs"); path = require("path"); } catch (e) { re
 if (typeof window._backgroundRefreshCache !== "function") return;
 const log = m => { try { window._afBootLog && _afBootLog(m); } catch (e) {} };
 const P = (fn, ...a) => new Promise(res => fn(...a, (err, v) => res(err ? null : v)));
-window._backgroundRefreshCache = function(prev){
+window._backgroundRefreshCache = function(prev, now){
+  /* start-up: draw the library first, then start the (long, background) re-check */
+  if (!now) { setTimeout(() => { try { window._backgroundRefreshCache(prev, true); } catch (e) {} }, 1500); return; }
   try { const roots = getLibraryRoots(); if (!roots.length) return;
-    const old = new Map(prev.map(a => [a.path, a])), out = [], seen = new Set(), queue = roots.slice(), t0 = Date.now(); let changed = false, files = 0;
+    const old = new Map(); for (const a of prev) old.set(a.path, a); const out = [], seen = new Set(), queue = roots.slice(), t0 = Date.now(); let changed = false, files = 0, skipped = 0;
+    /* a folder whose own date hasn't moved had no file added, removed or renamed: its files aren't looked at one by one
+       (a full check still runs once a day, for files edited in place) */
+    let DMF = null, DM = new Map(), lastFull = 0; const NDM = {};
+    try { DMF = path.join(path.dirname(_getCachePath()), "af_dirmt.json"); const j = JSON.parse(fs.readFileSync(DMF, "utf8")); lastFull = j.full || 0; DM = new Map(Object.entries(j.m || {})); } catch (e) {}
+    const full = !DMF || Date.now() - lastFull > 864e5;
     const ex = (() => { if (!settings.excludeFolders) return null; const e = settings.excludeFolders.split(",").map(x => x.trim().toLowerCase()).filter(Boolean); return e.length ? new Set(e) : null; })();
     const run = async () => {
-      while (queue.length) { if (isScanning) return; const dir = queue.shift(); const ents = await P(fs.readdir, dir, { withFileTypes: true }); if (!ents) continue;
+      while (queue.length) { if (isScanning) return; const dir = queue.shift(); const [ents, dst] = await Promise.all([P(fs.readdir, dir, { withFileTypes: true }), P(fs.stat, dir)]); if (!ents) continue;
+        const dm = dst ? dst.mtimeMs : -1; NDM[dir] = dm; const same = !full && dm > 0 && DM.get(dir) === dm;
         const fl = [];
         for (const d of ents) { if (!settings.scanHidden && d.name.startsWith(".")) continue; const full = path.join(dir, d.name);
           if (d.isDirectory()) { if (ex && ex.has(d.name.toLowerCase())) continue; queue.push(full); } else if (d.isFile()) fl.push([d, full]); }
         /* stat this folder's files 32 at a time, keep their order */
-        const st = new Array(fl.length); let k = 0; await Promise.all(Array.from({ length: Math.min(32, fl.length) }, async () => { while (k < fl.length) { const q = k++; st[q] = await P(fs.stat, fl[q][1]); } }));
+        const st = new Array(fl.length); let k = 0;
+        if (same) fl.forEach(([d, full], q) => { const pa = old.get(full); if (pa) { st[q] = { mtimeMs: pa.mtime, size: pa.size }; skipped++; } });
+        await Promise.all(Array.from({ length: Math.min(32, fl.length) }, async () => { while (k < fl.length) { const q = k++; if (!st[q]) st[q] = await P(fs.stat, fl[q][1]); } }));
         if (isScanning) return;
         fl.forEach(([d, full], q) => { seen.add(full); const s = st[q]; if (!s) return; files++; const pa = old.get(full), mt = s.mtimeMs || 0, sz = s.size || 0;
           if (pa && pa.mtime === mt && pa.size === sz) { out.push(pa); return; }
@@ -140,7 +150,8 @@ window._backgroundRefreshCache = function(prev){
       }
       if (isScanning) return;
       for (const [p] of old) if (!seen.has(p)) { changed = true; break; }
-      log("library re-checked in background: " + files + " files, " + (changed || out.length !== prev.length ? "changes found" : "no changes") + ", " + (Date.now() - t0) + "ms");
+      try { if (DMF) fs.writeFile(DMF, JSON.stringify({ full: full ? Date.now() : lastFull, m: NDM }), () => {}); } catch (e) {}
+      log("library re-checked in background: " + files + " files (" + skipped + " in unchanged folders" + (full ? ", full check" : "") + "), " + (changed || out.length !== prev.length ? "changes found" : "no changes") + ", " + (Date.now() - t0) + "ms");
       if (changed || out.length !== prev.length) { allAssets = out.filter(x => !!EXT_MAP[x.ext]); _saveAssetCache(allAssets, getLibraryRoots()); updateCounts(); renderGrid(true); _afPostRefresh(); setStatus(out.length + " assets (refreshed)", "ok"); }
       else setStatus(prev.length + " assets", "ok"); };
     setTimeout(() => { run().catch(e => console.warn("[AssetFlow] Background refresh error:", e && e.message)); }, 500);
@@ -154,4 +165,59 @@ window._backgroundRefreshCache = function(prev){
   const WM = new WeakMap();
   window._getAfTags = function(p){ const sc = window._readAfSidecar(p); if (!sc || typeof sc !== "object") return gt0.apply(this, arguments);
     let v = WM.get(sc); if (!v) { v = gt0.apply(this, arguments); WM.set(sc, v); } return v.slice(); };
+})();
+
+/* ---- the music Tags list (inside the Filter popover) was rebuilt on every grid redraw: counting tags over every song
+   (~200 ms each time, plus the tag index ~180 ms, at start-up and on every search/category change). Now it's only built
+   while the Filter popover is open, and once when you open it. ---- */
+(function(){
+  const inner = window._renderAfMetaFilterWrap; if (typeof inner !== "function") return;
+  let last = null, dirty = false;
+  const pop = () => document.getElementById("filter-master-popover");
+  window._renderAfMetaFilterWrap = function(list){
+    const p = pop(), tagPage = typeof currentCat === "undefined" || ["MUSIC", "SFX", "all"].indexOf(currentCat) >= 0;
+    if (!p || !tagPage || p.classList.contains("open")) { dirty = false; return inner.apply(this, arguments); }
+    last = list; dirty = true;
+    ["af-tags-btn", "filter-pill-btn"].forEach(id => { const b = document.getElementById(id); if (b) b.classList.add("pill-visible"); });
+    try { const u = _afMetaFilter.size, d = document.getElementById("af-tags-active-count"); if (d) { d.textContent = u; d.classList.toggle("show", u > 0); } } catch (e) {} };
+  const hook = () => { const p = pop(); if (!p) return void setTimeout(hook, 500);
+    new MutationObserver(() => { if (dirty && p.classList.contains("open")) { dirty = false;
+        try { window._renderAfMetaFilterWrap(last || (typeof currentFiltered !== "undefined" ? currentFiltered : [])); } catch (e) {} } }).observe(p, { attributes: true, attributeFilter: ["class"] }); };
+  hook();
+})();
+
+/* ---- song lengths after a library change: WAV/AIFF headers were read with blocking disk calls (up to ~2 s each on
+   Google Drive / sleeping drives, in your log). Same result, read in the background, 8 at a time. ---- */
+(function(){
+  let fs; try { fs = require("fs"); } catch (e) { return; }
+  if (typeof window.refineAudioDurations !== "function" || typeof getCategory !== "function") return;
+  const RATE = { ".mp3": 192e3, ".m4a": 192e3, ".aac": 192e3, ".ogg": 16e4, ".flac": 705600, ".opus": 96e3, ".wma": 128e3 };
+  const wavLen = p => new Promise(done => {
+    fs.open(p, "r", (err, fd) => { if (err) return done(0);
+      fs.fstat(fd, (e1, st) => { const size = !e1 && st ? st.size || 0 : 0, n = Math.min(262144, Math.max(4096, size > 0 ? Math.min(size, 262144) : 65536)), b = Buffer.alloc(n);
+        fs.read(fd, b, 0, n, 0, (e2, got) => { fs.close(fd, () => {}); if (e2) return done(0); let r = 0;
+          try { if (b.toString("ascii", 0, 4) === "RIFF" && b.toString("ascii", 8, 12) === "WAVE") { let fmt = -1, data = 0;
+              for (let i = 12; i < got - 8;) { const id = b.toString("ascii", i, i + 4), sz = b.readUInt32LE(i + 4); if (id === "fmt ") fmt = i + 8; if (id === "data") { data = sz; break; } i += 8 + sz; }
+              const bps = fmt >= 0 && fmt + 16 <= got ? b.readUInt32LE(fmt + 8) : 0;
+              r = data > 0 && bps > 0 ? data / bps : bps > 0 && size > 0 ? (size - 44) / bps : 0; }
+            if (!r && size > 0) r = 8 * size / 128e3; } catch (e) {}
+          done(r); }); }); }); });
+  window.refineAudioDurations = function(cb){
+    const fin = () => { if (cb) try { cb(); } catch (e) {} };
+    const todo = (typeof allAssets !== "undefined" ? allAssets : []).filter(a => a.ext && EXT_MAP[a.ext] === "AUDIO" && a._needsDurationRefine);
+    if (!todo.length) return fin();
+    window._isRefiningAudio = true; let i = 0, active = 0, moved = false;
+    const one = (a, t) => { if (!t) { const s = a.size || 0; if (s > 0) t = 8 * s / (RATE[a.ext] || 128e3); }
+      if (!t) t = a._estimatedDuration || 0;
+      if (!t || t < 0.1) { const kb = (a.size || 0) / 1024; if (kb > 0 && kb < 500) t = Math.min(t || 0.1, 59); }
+      a._needsDurationRefine = false; a._estimatedDuration = t;
+      const c = getCategory(a.path, a.ext, t); if (c && c !== a.category) { a.category = c; moved = true; } };
+    const end = () => { window._isRefiningAudio = false; if (moved) { try { updateCounts(); renderGrid(true); } catch (e) {} } fin(); };
+    const pump = () => {
+      const t0 = Date.now();   /* songs that don't need the disk: done in short slices */
+      while (i < todo.length && Date.now() - t0 < 12) { const a = todo[i];
+        if (/^\.(wav|aiff?)$/.test(a.ext)) { if (active >= 8) break; i++; active++; wavLen(a.path).then(t => { try { one(a, t); } catch (e) {} active--; if (i >= todo.length && !active) end(); else if (active < 8) pump(); }); }
+        else { i++; try { one(a, 0); } catch (e) {} } }
+      if (i >= todo.length) { if (!active) end(); } else if (active < 8) setTimeout(pump, 0); };
+    setTimeout(pump, 60); };
 })();

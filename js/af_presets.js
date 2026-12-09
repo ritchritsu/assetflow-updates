@@ -10,9 +10,12 @@ const RXR = new Map();
 const refs = (b, t) => { const R = []; let re = RXR.get(t); if (!re) RXR.set(t, re = new RegExp("<" + t + " Index=\"(\\d+)\" ObjectRef=\"(\\d+)\"", "g")); re.lastIndex = 0; let m; while ((m = re.exec(b))) R.push([+m[1], m[2]]); return R.sort((a, c) => a[0] - c[0]).map(x => x[1]); };
 const RX1 = new Map(), ref = (b, t) => { let r = RX1.get(t); if (!r) RX1.set(t, r = new RegExp("<" + t + " ObjectRef=\"(\\d+)\"")); const m = r.exec(b); return m ? m[1] : null; };
 function val(s){ if (s == null) return null; s = String(s).trim(); if (s === "true" || s === "false") return s === "true";
+  if (/^\d{17,20}$/.test(s) && typeof BigInt === "function") { try { const b = BigInt(s), ch = k => Number((b >> BigInt(k)) & BigInt(65535)) >> 8; return { c: [ch(32), ch(16), ch(0)] }; } catch (e) {} }   // colours: 16-bit A R G B packed in one number
   if (s.indexOf(":") > 0) { const p = s.split(":").map(Number); return p.every(isFinite) ? p : null; }
   const n = Number(s); return isFinite(n) ? n : null; }
-function keys(str, t0){ if (!str) return []; return str.split(";").filter(Boolean).map(e => { const a = e.split(","); const t = (Number(a[0]) - t0) / TPS, v = val(a[1]); return v == null || !isFinite(t) ? null : [Math.round(t * 1000) / 1000, v, Number(a[2]) || 0]; }).filter(Boolean); }
+function keys(str, t0){ if (!str) return []; return str.split(";").filter(Boolean).map(e => { const a = e.split(","); const t = (Number(a[0]) - t0) / TPS, v = val(a[1]); if (v == null || (v && v.c) || !isFinite(t)) return null; const k = [Math.round(t * 1e6) / 1e6, v, Number(a[2]) || 0], E = a.slice(4, 8).map(Number);
+    if (E.length === 4 && E.every(isFinite)) { const T = Array.isArray(v) ? a.slice(10, 14).map(Number) : []; k.push(T.length === 4 && T.every(isFinite) ? E.concat(T) : E); }   // [in speed, in influence, out speed, out influence, (path tangents in x,y, out x,y)]
+    return k; }).filter(Boolean); }
 function parseFile(file, bundle){
   const s = fs.readFileSync(file, "utf8"), O = {}; const re = /<(\w+) ObjectID="(\d+)"[^>]*>([\s\S]*?)<\/\1>/g; let m;
   while ((m = re.exec(s))) O[m[2]] = { t: m[1], b: m[3] };
@@ -27,12 +30,12 @@ function parseFile(file, bundle){
       const a = Number(tag(F.b, "AnchorInPoint")), b = Number(tag(F.b, "AnchorOutPoint")); if (t0 == null && isFinite(a)) { t0 = a; t1 = b; type = Number(tag(F.b, "Type")) || 0; }
       const C = O[ref(F.b, "Component")]; if (!C) continue;
       const P = [];
-      refs(C.b, "Param").forEach((pr, i) => { const p = O[pr]; if (!p) return; const n = tag(p.b, "Name"); if (!n) return;
+      refs(C.b, "Param").forEach((pr, i) => { const p = O[pr]; if (!p) return; const n = tag(p.b, "Name"); if (n == null) return;   // unnamed ones too (Transform's Uniform Scale, Use Composition's Shutter Angle)
         const tv = tag(p.b, "IsTimeVarying") === "true", K = tv ? keys(tag(p.b, "Keyframes"), isFinite(a) ? a : 0) : [];
         const sv = (tag(p.b, "StartKeyframe") || "").split(",")[1];
-        const v = val(sv); if (!tv && v == null) return; P.push(K.length ? { n, i, k: K } : { n, i, v }); });
+        const v = val(sv); if (!tv && v == null) return; P.push(K.length ? { n, i, k: K } : v && v.c ? { n, i, c: v.c } : { n, i, v }); });
       if (/^80b8e3d5/.test(tag(F.b, "MediaType") || "")) { audio = true; continue; }   // audio effects (reverb, EQ…) aren't animations
-      fx.push({ m: dec(tag(F.b, "FilterMatchName") || tag(C.b, "MatchName") || ""), dn: tag(C.b, "DisplayName") || "", p: P }); }
+      const inm = tag(C.b, "InstanceName"); fx.push(Object.assign({ m: dec(tag(F.b, "FilterMatchName") || tag(C.b, "MatchName") || ""), dn: tag(C.b, "DisplayName") || "", p: P }, inm ? { inm } : {})); }
     if (fx.length) out.push({ n: name, b: [bundle].concat(trail).join(" / "), d: t0 != null && isFinite(t1) ? Math.round((t1 - t0) / TPS * 1000) / 1000 : 0, ty: type, fx }); }
   const root = ref(s, "RootBin"); if (root) walkBin(root, []);
   return out; }
