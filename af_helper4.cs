@@ -23,7 +23,7 @@ public static class AfTheme {
 public class AfItem { public string Id, Name, Group, Hint, Low, LowAll, Kind; }
 
 public class AfList : Control {
-  public List<AfItem> Items = new List<AfItem>(); public int Sel = 0, Off = 0, RowH = 30; public float K = 1f;
+  public List<AfItem> Items = new List<AfItem>(); public int Sel = 0, Off = 0, RowH = 30, Nums = 0; public float K = 1f;
   public Action<AfItem> OnPick; public Font NameFont, SmallFont; public string EmptyText = "";
   public AfList() { DoubleBuffered = true; SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true); }
   public int Rows { get { return Math.Max(1, ClientSize.Height / RowH); } }
@@ -32,7 +32,7 @@ public class AfList : Control {
   public AfItem Current { get { return Sel >= 0 && Sel < Items.Count ? Items[Sel] : null; } }
   static Color KindColor(string k) {
     if (k == "fx") return Color.FromArgb(191, 90, 242); if (k == "mine") return Color.FromArgb(255, 204, 0); if (k == "anim" || k == "look") return Color.FromArgb(10, 132, 255);
-    if (k == "feel") return Color.FromArgb(100, 210, 255); if (k == "act") return Color.FromArgb(255, 159, 10); if (k == "seq") return Color.FromArgb(48, 209, 88); if (k == "bin") return Color.FromArgb(172, 142, 104); return Color.FromArgb(142, 142, 147); }
+    if (k == "feel") return Color.FromArgb(100, 210, 255); if (k == "act") return Color.FromArgb(255, 159, 10); if (k == "seq") return Color.FromArgb(48, 209, 88); if (k == "bin") return Color.FromArgb(172, 142, 104); if (k == "as") return Color.FromArgb(255, 105, 180); return Color.FromArgb(142, 142, 147); }
   protected override void OnPaint(PaintEventArgs e) {
     Graphics g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
     if (Items.Count == 0) { TextRenderer.DrawText(g, EmptyText, SmallFont, ClientRectangle, AfTheme.Dim, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter); return; }
@@ -41,7 +41,7 @@ public class AfList : Control {
       AfItem it = Items[i]; Rectangle r = new Rectangle(0, (i - Off) * RowH, ClientSize.Width, RowH); bool sel = i == Sel;
       if (sel) { using (GraphicsPath p = Round(new Rectangle(r.X, r.Y + 1, r.Width - 1, r.Height - 2), (int)(7 * K))) using (SolidBrush b = new SolidBrush(AfTheme.Acc)) g.FillPath(b, p); }
       int d = (int)(7 * K); using (SolidBrush bb = new SolidBrush(sel ? Color.White : KindColor(it.Kind))) g.FillEllipse(bb, r.X + pad, r.Y + (r.Height - d) / 2, d, d);
-      string grp = it.Group + (string.IsNullOrEmpty(it.Hint) ? "" : "  ·  " + it.Hint);
+      string grp = it.Group + (string.IsNullOrEmpty(it.Hint) ? "" : "  ·  " + it.Hint) + (i < Nums ? "   Alt+" + (i + 1) : "");
       Size gs = TextRenderer.MeasureText(g, grp, SmallFont, new Size(int.MaxValue, RowH), TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
       int gw = Math.Min(gs.Width, r.Width / 2);
       TextRenderer.DrawText(g, grp, SmallFont, new Rectangle(r.Right - pad - gw, r.Y, gw, r.Height), sel ? AfTheme.SelDim : AfTheme.Dim, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis);
@@ -89,6 +89,7 @@ public class AfPalette : Form {
     else if (e.KeyCode == Keys.PageDown) { e.Handled = e.SuppressKeyPress = true; Lst.Step(Lst.Rows); }
     else if (e.KeyCode == Keys.PageUp) { e.Handled = e.SuppressKeyPress = true; Lst.Step(-Lst.Rows); }
     else if (e.KeyCode == Keys.Enter) { e.Handled = e.SuppressKeyPress = true; Run(Lst.Current); }
+    else if (e.Alt && !e.Control && e.KeyCode >= Keys.D1 && e.KeyCode <= Keys.D9) { e.Handled = e.SuppressKeyPress = true; int n = e.KeyCode - Keys.D1; if (n < Lst.Nums && n < Lst.Items.Count) Run(Lst.Items[n]); }   // Alt+1…9: your favourite / most used files, straight in
     else if (e.Control && !e.Alt && e.KeyCode == Keys.A) { e.Handled = e.SuppressKeyPress = true; Box.Focus(); Box.SelectAll(); }   // the plain Windows text box ignores Ctrl+A
     else if (e.Control && !e.Alt && e.KeyCode == Keys.Back) { e.Handled = e.SuppressKeyPress = true;   // Ctrl+Backspace: delete the last word (instead of typing a box character)
       if (Box.SelectionLength > 0) Box.SelectedText = "";
@@ -108,12 +109,15 @@ public class AfPalette : Form {
   public void Filter() {
     string q = Box.Text.Trim().ToLowerInvariant(); string[] words = q.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries); List<AfItem> outl = new List<AfItem>();
     if (words.Length == 0) {
-      foreach (string id in Recent) { AfItem f = All.Find(delegate(AfItem x) { return x.Id == id; }); if (f != null && outl.Count < 8) outl.Add(f); }
-      foreach (AfItem x in All) { if (outl.Count >= 14) break; if ((x.Kind == "act" || x.Kind == "nav") && !outl.Contains(x)) outl.Add(x); } }
+      foreach (AfItem x in All) { if (outl.Count >= 9) break; if (x.Kind == "as") outl.Add(x); }   // your favourite and most used files first (Alt+1…9)
+      int nf = outl.Count;
+      foreach (string id in Recent) { AfItem f = All.Find(delegate(AfItem x) { return x.Id == id; }); if (f != null && f.Kind != "as" && outl.Count < nf + 8) outl.Add(f); }
+      foreach (AfItem x in All) { if (outl.Count >= nf + 14) break; if ((x.Kind == "act" || x.Kind == "nav") && !outl.Contains(x)) outl.Add(x); }
+      Lst.Nums = nf; }
     else { List<KeyValuePair<double, AfItem>> sc = new List<KeyValuePair<double, AfItem>>();
       foreach (AfItem x in All) { double v = Score(x, words, Recent); if (v >= 0) sc.Add(new KeyValuePair<double, AfItem>(v, x)); }
       sc.Sort(delegate(KeyValuePair<double, AfItem> a, KeyValuePair<double, AfItem> b) { return b.Key.CompareTo(a.Key); });
-      for (int i = 0; i < sc.Count && i < 60; i++) outl.Add(sc[i].Value); }
+      for (int i = 0; i < sc.Count && i < 60; i++) outl.Add(sc[i].Value); Lst.Nums = 0; }
     Lst.EmptyText = All.Count == 0 ? "Loading the list…" : "Nothing called that. Try fewer letters."; Lst.SetItems(outl); }
   public void SetItems(List<AfItem> l, List<string> rec) { All = l; if (rec != null) Recent = rec; Filter(); }
 }

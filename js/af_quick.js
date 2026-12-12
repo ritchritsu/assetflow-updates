@@ -46,6 +46,7 @@ document.head.appendChild(el("style", null,
   ".afq-go{--p:0%;border:0;border-radius:9px;color:#fff;font-size:12.5px;font-weight:600;padding:10px;cursor:pointer;background:linear-gradient(90deg,rgba(255,255,255,.22) var(--p),transparent var(--p)),var(--accent,#0a84ff);flex:1}.afq-go:disabled{opacity:.5;cursor:default}" +
   ".afq-btn{border:1px solid rgba(255,255,255,.16);border-radius:8px;background:rgba(255,255,255,.05);color:#ddd;font-size:11.5px;padding:7px 10px;cursor:pointer}.afq-btn:hover:not(:disabled){border-color:rgba(255,255,255,.35)}.afq-btn:disabled{opacity:.4;cursor:default}" +
   ".afq-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.afq-lbl{font-size:10.5px;color:#999;min-width:44px}" +
+  ".afq-h2{font-weight:600;font-size:12.5px;margin-bottom:2px}.afq-more{margin-top:6px}.afq-more>summary{cursor:pointer;font-size:11px;color:#9a9a9a}.afq-more .afez-body{display:flex;flex-direction:column;gap:6px;padding-top:6px}" +
   ".afq-seg{display:flex;flex-wrap:wrap;gap:3px}.afq-seg button{border:1px solid rgba(255,255,255,.12);background:transparent;color:#bbb;font-size:11px;padding:4px 9px;border-radius:13px;cursor:pointer}.afq-seg button.on{background:var(--accent,#0a84ff);border-color:var(--accent,#0a84ff);color:#fff}" +
   ".afq-res{font-size:11.5px;line-height:1.5;border-radius:8px;padding:8px 10px;display:none}.afq-res.show{display:block}.afq-res.ok{background:rgba(52,199,89,.09);border:1px solid rgba(52,199,89,.28);color:#d6f5df}.afq-res.err{background:rgba(255,90,90,.08);border:1px solid rgba(255,90,90,.28);color:#ffd0d0}.afq-res.info{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);color:#ccc}" +
   ".afq-res button{margin-top:6px}.afq-sub{font-size:10.5px;color:#999;min-height:13px}" +
@@ -84,12 +85,24 @@ const PZ = el("div", "afq-page", '<div class="afq-wrap"><div class="afq-h">🔍 
   '<div class="afq-row"><span class="afq-lbl">Feel</span><div class="afq-seg" id="afq-zfeel"><button data-v="smooth">Smooth</button><button data-v="snappy">Snappy</button><button data-v="soft">Soft stop</button><button data-v="steady">Steady</button></div></div>' +
   '<label class="afq-opt"><input type="checkbox" id="afq-zblur"> Motion blur</label>' +
   '<div class="afq-row"><button class="afq-btn" id="afq-zprev" title="Play it here first">▶ Preview</button><button class="afq-go" id="afq-zgo">🔍 Zoom here</button></div><div class="afq-res" id="afq-zres"></div></div></div>');
-const PI = el("div", "afq-page", '<div class="afq-wrap"><div class="afq-h">🖼 Cut out &amp; upscale</div><div class="afq-lead">Click a <b>picture clip</b> in the timeline (or a video clip: it uses the frame under the playhead). Runs on your PC, no uploads.</div>' +
-  '<div class="afq-card"><div class="afq-row"><button class="afq-go" id="afq-cut" data-op="cut">✂ Remove background</button><button class="afq-go" id="afq-up" data-op="up">⤢ Upscale 4×</button></div>' +
+const PI = el("div", "afq-page", '<div class="afq-wrap"><div class="afq-h">🖼 Cut out &amp; upscale</div><div class="afq-lead">Click a clip in the timeline: a <b>picture</b>, a <b>meme</b> or a <b>video</b>. Runs on your PC, no uploads.</div>' +
+  '<div class="afq-card"><div class="afq-row"><button class="afq-go" id="afq-up" data-op="up">⤢ Upscale</button><button class="afq-go" id="afq-cut" data-op="cut">✂ Remove background</button></div>' +
   '<div class="afq-row"><button class="afq-btn" id="afq-both" data-op="both">Both at once</button><span class="afq-sub" id="afq-isub"></span></div><div class="afq-res" id="afq-ires"></div>' +
+  '<details class="afez-more afq-more" id="afq-upmore"><summary>Upscale options</summary><div class="afez-body">' +
+  '<div class="afq-row"><span class="afq-lbl">Looks like</span><div class="afq-seg" id="afq-ukind"><button data-v="auto">Auto</button><button data-v="photo">Real footage</button><button data-v="cartoon">Cartoon / drawing</button></div></div>' +
+  '<div class="afq-row"><span class="afq-lbl">Size</span><div class="afq-seg" id="afq-uscale"><button data-v="0">Auto</button><button data-v="2">2×</button><button data-v="4">4×</button></div></div>' +
+  '<div class="afq-row"><span class="afq-lbl">Video</span><div class="afq-seg" id="afq-uvid"><button data-v="clip">Whole clip</button><button data-v="frame">Just the frame at the playhead</button></div></div>' +
+  '<div class="afq-p">Auto size: pictures get 4× (up to 8000 px), videos get just big enough to fill your sequence (up to 4K). Same AI as Upscayl.</div></div></details>' +
   '<div class="afq-row"><button class="afq-btn" id="afq-card">▢ Make it a card</button><label class="afq-opt"><input type="checkbox" id="afq-cardb"> white border</label><span class="afq-p">rounded corners + soft shadow, for screenshots (then add a 3D move in Animate)</span></div>' +
   '<div class="afq-ba" id="afq-ba" style="display:none"><figure><img id="afq-bai" alt=""><figcaption>Before</figcaption></figure><figure><img id="afq-bao" alt=""><figcaption>After</figcaption></figure></div></div>' +
-  '<div class="afq-card"><div class="afq-p">The new picture is saved next to the original and goes on the track above; the original is switched off underneath (Undo brings it back). Upscaled pictures are placed at a quarter size, so they look the same, just sharper.</div></div></div>');
+  '<div class="afq-card" id="afq-slowcard"><div class="afq-h2">🐢 Smooth slow-mo</div><div class="afq-p">Click a video clip. The AI draws the missing frames, so it’s smoother than Premiere’s Optical Flow.</div>' +
+  '<div class="afq-row"><span class="afq-lbl">Slower</span><div class="afq-seg" id="afq-sslow"><button data-v="2">2×</button><button data-v="4">4×</button><button data-v="8">8×</button></div><button class="afq-go" id="afq-slow">🐢 Make slow-mo</button></div>' +
+  '<div class="afq-row"><span class="afq-sub" id="afq-ssub"></span></div><div class="afq-res" id="afq-sres"></div>' +
+  '<details class="afez-more afq-more" id="afq-slowmore"><summary>Slow-mo options</summary><div class="afez-body">' +
+  '<div class="afq-row"><span class="afq-lbl">Quality</span><div class="afq-seg" id="afq-squal"><button data-v="best">Best</button><button data-v="fast">Faster</button></div></div>' +
+  '<label class="afq-opt"><input type="checkbox" id="afq-scuts"> Don\'t blend across cuts (keeps hard cuts clean)</label>' +
+  '<div class="afq-p">The slow clip goes on the track above and is longer than the original, so it covers what comes after it: trim it to taste. The sound stays as it was.</div></div></details></div>' +
+  '<div class="afq-card"><div class="afq-p">New files are saved next to the original and go on the track above; the original stays on underneath so you can compare (Undo takes the new one off). Upscaled pictures and clips are placed smaller, so they look the same size, just sharper.</div></div></div>');
 [[PP, "afp-panel"], [PZ, "afz-panel"], [PI, "afi-panel"]].forEach(([P, id]) => { P.id = id; ["keydown", "keyup", "contextmenu"].forEach(t => P.addEventListener(t, e => e.stopPropagation())); });
 const $ = id => PP.querySelector("#" + id) || PZ.querySelector("#" + id) || PI.querySelector("#" + id);
 function res(id, kind, html){ const r = $(id); r.className = "afq-res" + (html ? " show " + kind : ""); r.innerHTML = html || ""; }
@@ -134,7 +147,7 @@ async function imgSize(file){ return new Promise(r => { const im = new Image(); 
 let pundo = null, pbusy = false;
 async function paste(pre){ if (pbusy) return; pbusy = true; const b = $("afq-paste"); b.disabled = true; res("afq-pres", "", ""); const t0 = Date.now();
   try { const info = await callJ("afq_info"); const dir = path.join(info.proj && /\.prproj$/i.test(info.proj) ? path.dirname(info.proj) : path.join(AF, "pasted"), "AssetFlow Pasted"); fs.mkdirSync(dir, { recursive: true });
-    const base = "Pasted " + stamp(); let clip = pre && pre.kind && pre.kind !== "error" ? pre : await readClipboard(path.join(dir, base + ".png")); const items = [];
+    const base = (pre && pre.name ? String(pre.name).replace(/[\\/:*?"<>|]+/g, " ").trim().slice(0, 40) + " " : "Pasted ") + stamp(); let clip = pre && pre.kind && pre.kind !== "error" ? pre : await readClipboard(path.join(dir, base + ".png")); const items = [];
     if (pre && pre.kind && clip.kind === "image" && clip.file) { const to = path.join(dir, base + ".png"); try { fs.copyFileSync(clip.file, to); clip = Object.assign({}, clip, { file: to }); } catch (e) {} }   // read the instant the key was pressed; kept with the project
     const addFile = async f => { if (AUD.test(f)) items.push({ path: f, kind: "a" }); else if (VID.test(f)) items.push({ path: f, kind: "v" }); else if (IMG.test(f) || CONV.test(f) || /\.svg$/i.test(f)) { const p = await toPng(f); items.push({ path: p, kind: "v", img: true }); } };
     if (clip.kind === "files") { for (const f of clip.files || []) await addFile(f); if (!items.length) throw new Error("Those files aren't pictures, videos or sounds."); }
@@ -159,9 +172,12 @@ async function paste(pre){ if (pbusy) return; pbusy = true; const b = $("afq-pas
 $("afq-paste").onclick = paste;
 /* pasted lately: put any of them on the timeline again with one click */
 function recent(){ try { return JSON.parse(LS.get("afq_recent", "[]")).filter(r => { try { return fs.existsSync(r.path); } catch (e) { return true; } }); } catch (e) { return []; } }
-function remember(L){ const R = recent().filter(r => !L.some(x => x.path === r.path)); LS.set("afq_recent", JSON.stringify(L.map(x => ({ path: x.path, kind: x.kind })).concat(R).slice(0, 6))); drawRecent(); }
+function remember(L){ const R = recent().filter(r => !L.some(x => x.path === r.path)); LS.set("afq_recent", JSON.stringify(L.map(x => ({ path: x.path, kind: x.kind })).concat(R).slice(0, 20))); L.forEach(x => used(x.path)); drawRecent(); }
+/* how often you put each file in (memes, sounds, anything): the most used come first in Ctrl+Space */
+function uses(){ try { return JSON.parse(LS.get("afq_uses", "{}")) || {}; } catch (e) { return {}; } }
+function used(p){ const U = uses(); U[p] = { n: ((U[p] && U[p].n) || 0) + 1, t: Date.now() }; const k = Object.keys(U); if (k.length > 300) k.sort((a, b) => U[a].t - U[b].t).slice(0, k.length - 300).forEach(x => delete U[x]); LS.set("afq_uses", JSON.stringify(U)); }
 function drawRecent(){ const R = recent(), box = $("afq-rec");
-  box.innerHTML = R.length ? R.map((r, i) => '<div class="afq-ri">' + (IMG.test(r.path) ? '<img src="' + esc(fileUrl(r.path)) + '" alt="">' : '<span class="ic">' + (r.kind === "a" ? "🔊" : "🎞️") + "</span>") +
+  box.innerHTML = R.length ? R.slice(0, 6).map((r, i) => '<div class="afq-ri">' + (IMG.test(r.path) ? '<img src="' + esc(fileUrl(r.path)) + '" alt="">' : '<span class="ic">' + (r.kind === "a" ? "🔊" : "🎞️") + "</span>") +
     '<span class="nm" title="' + esc(r.path) + '">' + esc(path.basename(r.path)) + '</span><button class="afq-btn" data-i="' + i + '">Place again</button></div>').join("") : '<div class="afq-empty2">Nothing yet. What you paste shows up here.</div>';
   box.querySelectorAll("button[data-i]").forEach(b => b.onclick = async () => { const r = R[+b.dataset.i]; b.disabled = true;
     try { const info = await callJ("afq_info"); const p = await callJ("afq_paste", { items: [{ path: r.path, kind: r.kind }], at: info.ph }); const ok = p.placed.filter(x => !x.error);
@@ -293,22 +309,61 @@ async function picture(op){ if (ibusy) return;
   const btn = $(op === "cut" ? "afq-cut" : op === "up" ? "afq-up" : "afq-both");
   try { const r = await callJ("afk_sel"), C = r.clips.filter(c => IMG.test(c.path || "") || VID.test(c.path || ""));
     if (!C.length) throw new Error("Click a picture (or video) clip in the timeline first.");
-    const on = C.filter(c => r.ph >= c.s && r.ph < c.e).sort((a, b) => b.t - a.t), c = on[0] || C[0], isImg = IMG.test(c.path), tag = op === "cut" ? "no background" : op === "up" ? "4x" : "no background 4x";
+    const on = C.filter(c => r.ph >= c.s && r.ph < c.e).sort((a, b) => b.t - a.t), c = on[0] || C[0], isImg = IMG.test(c.path), tag = op === "cut" ? "no background" : op === "up" ? "upscaled" : "no background upscaled";
+    if (op === "up" && !isImg && upVid() === "clip") return await upscaleClip(c, r, btn, sub, t0);
     const dir = isImg ? path.dirname(c.path) : path.join(path.dirname(c.path), "AssetFlow Pictures"); fs.mkdirSync(dir, { recursive: true });
     const out = path.join(dir, path.basename(c.path).replace(/\.[^.]+$/, "") + (isImg ? "" : " frame " + stamp()) + " (" + tag + ").png");
-    const sp = c.speed > 0 ? c.speed : 1, J = Object.assign(isImg ? { img: c.path } : { file: c.path, t: c.in * sp + (r.ph - c.s) * sp }, { op, out });
+    const sp = c.speed > 0 ? c.speed : 1, J = Object.assign(isImg ? { img: c.path } : { file: c.path, t: c.in * sp + (r.ph - c.s) * sp }, { op, out, kind: upKind(), scale: Number(upScale()) || 0 });
     const R = await T().ask("imgai", J, m => { if (m.ev === "prog") { btn.style.setProperty("--p", Math.round(m.f * 100) + "%"); sub("Upscaling… " + Math.round(m.f * 100) + "%"); } else if (m.msg) sub(m.msg); });
     sub("Putting it on the timeline…");
     if (isImg) { const s = await callJ("afq_swap", { t: c.t, s: c.s, path: R.out, factor: R.up > 0 ? R.up : op === "cut" ? 1 : 4 }); iundo = { placed: [{ kind: "v", t: s.t, s: s.s }], hidden: { t: c.t, s: c.s } }; }
     else { const p = await callJ("afq_paste", { items: [{ path: R.out, kind: "v", scale: Math.round(Math.min(r.W / R.w, r.H / R.h) * 10000) / 100 }], at: r.ph, bin: "AssetFlow Pictures" }); iundo = { placed: p.placed.filter(x => !x.error), hidden: null }; }
-    res("afq-ires", "ok", "✓ " + (op === "cut" ? "Background removed" : op === "up" ? "Upscaled 4× (" + R.w + "×" + R.h + ")" : R.up === 1 ? "Background removed (already bigger than 4K, so not upscaled)" : "Background removed and upscaled 4×") + " · <b>" + esc(path.basename(R.out)) + "</b> is on your timeline" + (isImg ? " (the original is switched off underneath)" : " at the playhead") + '. <span style="color:#9a9a9a">' + ((Date.now() - t0) / 1000).toFixed(1) + " s</span>" +
+    res("afq-ires", "ok", "✓ " + (op === "cut" ? "Background removed" : op === "up" ? "Upscaled " + upX(R.up) + " (" + R.w + "×" + R.h + (R.kind ? ", " + (R.kind === "cartoon" ? "cartoon" : "photo") + " model" : "") + ")" : R.up === 1 ? "Background removed (already bigger than 4K, so not upscaled)" : "Background removed and upscaled " + upX(R.up)) + " · <b>" + esc(path.basename(R.out)) + "</b> is on your timeline" + (isImg ? " (the original stays on underneath, so you can compare (turn the eye on the top track off and on))" : " at the playhead") + '. <span style="color:#9a9a9a">' + ((Date.now() - t0) / 1000).toFixed(1) + " s</span>" +
       '<br><button class="afq-btn" id="afq-iundo">↶ Undo</button>');
     $("afq-bai").src = isImg ? fileUrl(c.path) : ""; $("afq-bao").src = fileUrl(R.out); $("afq-ba").style.display = isImg ? "" : "none";
     $("afq-iundo").onclick = async () => { try { await callJ("afq_unplace", { items: iundo.placed }); if (iundo.hidden) await callJ("afs_enable", Object.assign({ on: true }, iundo.hidden)); iundo = null; res("afq-ires", "info", "↶ Back to how it was (the new picture stays in its folder)."); } catch (e) { res("afq-ires", "err", esc(e.message)); } }; }
   catch (e) { res("afq-ires", "err", esc(e.message)); blog("picture " + op + " failed: " + e.message); }
   finally { ibusy = false; ["afq-cut", "afq-up", "afq-both"].forEach(i => { $(i).disabled = false; $(i).style.setProperty("--p", "0%"); }); sub(""); } }
 ["afq-cut", "afq-up", "afq-both"].forEach(i => $(i).onclick = () => picture($(i).dataset.op));
-/* a screenshot as a clean card: rounded corners, soft shadow (and a white border if you like). Same size on screen, original switched off underneath */
+/* v98: upscale options (Real-ESRGAN: photo / cartoon model, 2x / 4x / auto), whole video clips, and RIFE slow-mo */
+const upKind = seg("afq-ukind", "afq_ukind", "auto"), upScale = seg("afq-uscale", "afq_uscale", "0"), upVid = seg("afq-uvid", "afq_uvid", "clip");
+const upX = f => (Math.abs(f - Math.round(f)) < 0.05 ? Math.round(f) : Number(f).toFixed(1)) + "×";
+["afq-upmore", "afq-slowmore"].forEach(id => { const d = $(id); if (!d) return; d.open = LS.get(id, "0") === "1"; d.addEventListener("toggle", () => LS.set(id, d.open ? "1" : "0")); });
+const eta = (m, f) => m.fps > 0 && f > 0.02 ? " · about " + Math.max(1, Math.round((1 - f) / Math.max(1e-6, f) * (Date.now() - m._t0) / 60000)) + " min left" : "";
+async function upscaleClip(c, r, btn, sub, t0){
+  const sp = c.speed > 0 ? c.speed : 1, dur = (c.e - c.s) * sp, dir = path.join(path.dirname(c.path), "AssetFlow Upscaled"); fs.mkdirSync(dir, { recursive: true });
+  const out = path.join(dir, path.basename(c.path).replace(/\.[^.]+$/, "") + " " + stamp() + " (upscaled).mp4"), st = Date.now();
+  const R = await T().ask("vidup", { file: c.path, a: c.in, dur, speed: sp, W: r.W, H: r.H, kind: upKind(), scale: Number(upScale()) || 0, out },
+    m => { if (m.ev === "prog") { m._t0 = st; btn.style.setProperty("--p", Math.round(m.f * 100) + "%"); sub("Upscaling the clip… " + Math.round(m.f * 100) + "%" + eta(m, m.f)); } else if (m.msg) sub(m.msg); });
+  sub("Putting it on the timeline…");
+  const s = await callJ("afq_swap", { t: c.t, s: c.s, path: R.out, factor: R.factor }); iundo = { placed: [{ kind: "v", t: s.t, s: s.s }], hidden: { t: c.t, s: c.s } };
+  $("afq-ba").style.display = "none";
+  res("afq-ires", "ok", "✓ Upscaled the clip " + upX(R.factor) + " (" + R.W0 + "×" + R.H0 + " → " + R.w + "×" + R.h + ", " + (R.kind === "cartoon" ? "cartoon" : "real footage") + " model) · <b>" + esc(path.basename(R.out)) + '</b> is on the track above; the original stays on underneath, so you can compare (turn the eye on the top track off and on). <span style="color:#9a9a9a">' + ((Date.now() - t0) / 1000).toFixed(1) + " s</span>" +
+    '<br><button class="afq-btn" id="afq-iundo">↶ Undo</button>');
+  $("afq-iundo").onclick = async () => { try { await callJ("afq_unplace", { items: iundo.placed }); if (iundo.hidden) await callJ("afs_enable", Object.assign({ on: true }, iundo.hidden)); iundo = null; res("afq-ires", "info", "↶ Back to how it was (the new clip stays in its folder)."); } catch (e) { res("afq-ires", "err", esc(e.message)); } }; }
+const slowX = seg("afq-sslow", "afq_sslow", "4"), slowQ = seg("afq-squal", "afq_squal", "best");
+$("afq-scuts").checked = LS.get("afq_scuts", "1") === "1"; $("afq-scuts").onchange = () => LS.set("afq_scuts", $("afq-scuts").checked ? "1" : "0");
+let sbusy = false, sundo = null;
+$("afq-slow").onclick = async () => { if (sbusy) return; const b = $("afq-slow"), sub = m => $("afq-ssub").textContent = m || "";
+  if (!T() || !T().ready || !T().ready()) { res("afq-sres", "info", "This uses AssetFlow's AI engine (the same one as Track). It needs a one-time download first." + (T() && T().setup ? '<br><button class="afq-btn" id="afq-sset">Set it up now</button>' : ""));
+    const q = $("afq-sset"); if (q) q.onclick = async () => { q.disabled = true; try { await T().setup((f, m) => { q.textContent = Math.round(f * 100) + "% · " + (m || ""); }); res("afq-sres", "ok", "✓ Ready. Press Make slow-mo again."); } catch (e) { res("afq-sres", "err", esc(e.message)); } };
+    return; }
+  sbusy = true; b.disabled = true; res("afq-sres", "", ""); const t0 = Date.now();
+  try { const r = await callJ("afk_sel"), C = r.clips.filter(c => VID.test(c.path || ""));
+    if (!C.length) throw new Error("Click a video clip in the timeline first.");
+    const on = C.filter(c => r.ph >= c.s && r.ph < c.e).sort((a, b) => b.t - a.t), c = on[0] || C[0], sp = c.speed > 0 ? c.speed : 1, slow = Number(slowX()) || 4;
+    const dir = path.join(path.dirname(c.path), "AssetFlow Slow-mo"); fs.mkdirSync(dir, { recursive: true });
+    const out = path.join(dir, path.basename(c.path).replace(/\.[^.]+$/, "") + " " + stamp() + " (" + slow + "x slow-mo).mp4");
+    const R = await T().ask("slowmo", { file: c.path, a: c.in, dur: (c.e - c.s) * sp, speed: sp, slow, fps: r.fps || 30, quality: slowQ(), cuts: $("afq-scuts").checked, out },
+      m => { if (m.ev === "prog") { m._t0 = t0; b.style.setProperty("--p", Math.round(m.f * 100) + "%"); sub("Making smooth frames… " + Math.round(m.f * 100) + "%" + eta(m, m.f)); } else if (m.msg) sub(m.msg); });
+    sub("Putting it on the timeline…");
+    const s = await callJ("afq_swap", { t: c.t, s: c.s, path: R.out, factor: 1, dur: R.dur }); sundo = { placed: [{ kind: "v", t: s.t, s: s.s }], hidden: { t: c.t, s: c.s } };
+    res("afq-sres", "ok", "✓ " + slow + "× slow-mo · <b>" + esc(path.basename(R.out)) + "</b> (" + R.dur.toFixed(1) + " s) is on the track above; the original stays on underneath, so you can compare (turn the eye on the top track off and on). " + '<span style="color:#9a9a9a">' + ((Date.now() - t0) / 1000).toFixed(1) + " s</span>" +
+      '<br><button class="afq-btn" id="afq-sundo">↶ Undo</button>');
+    $("afq-sundo").onclick = async () => { try { await callJ("afq_unplace", { items: sundo.placed }); await callJ("afs_enable", Object.assign({ on: true }, sundo.hidden)); sundo = null; res("afq-sres", "info", "↶ Back to how it was (the slow-mo clip stays in its folder)."); } catch (e) { res("afq-sres", "err", esc(e.message)); } }; }
+  catch (e) { res("afq-sres", "err", esc(e.message)); blog("slow-mo failed: " + e.message); }
+  finally { sbusy = false; b.disabled = false; b.style.setProperty("--p", "0%"); sub(""); } };
+/* a screenshot as a clean card: rounded corners, soft shadow (and a white border if you like). Same size on screen, original stays on underneath */
 $("afq-cardb").checked = LS.get("afq_cardb", "0") === "1"; $("afq-cardb").onchange = () => LS.set("afq_cardb", $("afq-cardb").checked ? "1" : "0");
 $("afq-card").onclick = async () => { if (ibusy) return; if (!T() || !T().ready || !T().ready()) return picture("card");
   ibusy = true; const b = $("afq-card"); b.disabled = true; res("afq-ires", "", ""); const t0 = Date.now();
@@ -318,7 +373,7 @@ $("afq-card").onclick = async () => { if (ibusy) return; if (!T() || !T().ready 
     const s = await callJ("afq_swap", { t: c.t, s: c.s, path: R.out, factor: 1 });   // same pixels, so the same scale keeps it the same size (the shadow room is extra around it)
     iundo = { placed: [{ kind: "v", t: s.t, s: s.s }], hidden: { t: c.t, s: c.s } };
     $("afq-bai").src = fileUrl(c.path); $("afq-bao").src = fileUrl(R.out); $("afq-ba").style.display = "";
-    res("afq-ires", "ok", "✓ Made it a card · <b>" + esc(path.basename(R.out)) + '</b> is on your timeline (the original is switched off underneath). <span style="color:#9a9a9a">' + ((Date.now() - t0) / 1000).toFixed(1) + " s</span>" + '<br><button class="afq-btn" id="afq-iundo">↶ Undo</button>');
+    res("afq-ires", "ok", "✓ Made it a card · <b>" + esc(path.basename(R.out)) + '</b> is on your timeline (the original stays on underneath, so you can compare (turn the eye on the top track off and on)). <span style="color:#9a9a9a">' + ((Date.now() - t0) / 1000).toFixed(1) + " s</span>" + '<br><button class="afq-btn" id="afq-iundo">↶ Undo</button>');
     $("afq-iundo").onclick = async () => { try { await callJ("afq_unplace", { items: iundo.placed }); if (iundo.hidden) await callJ("afs_enable", Object.assign({ on: true }, iundo.hidden)); iundo = null; res("afq-ires", "info", "↶ Back to how it was."); } catch (e) { res("afq-ires", "err", esc(e.message)); } }; }
   catch (e) { res("afq-ires", "err", esc(e.message)); } finally { ibusy = false; b.disabled = false; } };
 
@@ -334,6 +389,26 @@ async function effectsList(){ if (!AFX) { try { const c = JSON.parse(fs.readFile
 /* your project's bins and sequences (asked when the search opens, at most every 20 s) */
 let PROJ = { bins: [], seqs: [] }, projAt = 0;
 async function loadProj(){ if (Date.now() - projAt < 20000) return false; projAt = Date.now(); try { const r = await callJ("afq_proj"); PROJ = { bins: r.bins || [], seqs: r.seqs || [] }; return true; } catch (e) { return false; } }
+/* your files in Ctrl+Space: ★ favorites from the library, then what you use most / lately (memes, sounds, pictures, clips).
+   Shown first when the search opens (Alt+1…9 puts one in straight away); typing finds them by name too. Enter = on the timeline at the playhead. */
+const MEDIA = f => AUD.test(f) || VID.test(f) || IMG.test(f) || CONV.test(f);
+const typeOf = f => AUD.test(f) ? "sound" : /\.gif$/i.test(f) ? "GIF" : VID.test(f) ? "clip" : "picture";
+const nice = f => path.basename(f).replace(/\.[^.]+$/, "").replace(/\s+\d{14}$/, "").replace(/^Pasted$/, "Pasted " + typeOf(f));
+function fileItems(){ const out = [], seenP = new Set(), U = uses(), ok = f => { if (!f || seenP.has(f) || !MEDIA(f)) return false; try { if (!fs.existsSync(f)) return false; } catch (e) { return false; } seenP.add(f); return true; };
+  const score = f => { const u = U[f]; return u ? u.n * 10 + Math.max(0, 30 - (Date.now() - u.t) / 864e5) : 0; };
+  let fav = []; try { if (typeof favorites !== "undefined" && Array.isArray(favorites)) fav = favorites.slice(); } catch (e) {}
+  fav.sort((a, b) => score(b) - score(a)).forEach(f => { if (ok(f)) out.push({ id: "as:" + f, name: nice(f), group: "★ Favorite " + typeOf(f) }); });
+  let rec = recent().map(r => r.path); try { if (typeof recentlyUsed !== "undefined" && Array.isArray(recentlyUsed)) rec = rec.concat(recentlyUsed.slice(0, 30)); } catch (e) {}
+  const more = Object.keys(U).concat(rec), order = new Map(rec.map((f, i) => [f, i]));
+  more.filter((f, i) => more.indexOf(f) === i).sort((a, b) => score(b) - score(a) || (order.has(a) ? order.get(a) : 99) - (order.has(b) ? order.get(b) : 99))
+    .forEach(f => { if (out.length < 40 && ok(f)) out.push({ id: "as:" + f, name: nice(f), group: (U[f] && U[f].n > 1 ? "Used " + U[f].n + "× " : "Recent ") + typeOf(f) }); });
+  return out; }
+async function placeFile(f){ if (!fs.existsSync(f)) throw new Error("That file isn't there any more: " + path.basename(f));
+  const info = await callJ("afq_info"), kind = AUD.test(f) ? "a" : "v", p = kind === "v" && !VID.test(f) ? await toPng(f) : f, it = { path: p, kind };
+  if (kind === "v" && !VID.test(f)) { const sz = await imgSize(p); if (sz && (sz[0] > info.W || sz[1] > info.H)) it.scale = Math.round(Math.min(info.W / sz[0], info.H / sz[1]) * 10000) / 100; }
+  const r = await callJ("afq_paste", { items: [it], at: info.ph }), okd = r.placed.filter(x => !x.error);
+  if (!okd.length) throw new Error((r.placed[0] && r.placed[0].error) || r.error || "Premiere didn't place it");
+  pundo = okd; remember([{ path: f, kind }]); return "✓ " + nice(f) + " on " + (kind === "a" ? "A" : "V") + (okd[0].t + 1); }
 /* everything you can search: every page in the sidebar, AssetFlow actions, Easing feels, Animate moves + looks + your presets, Premiere's effects */
 function items(){ const L = [{ id: "act:paste", name: "Paste from clipboard", group: "Paste", hint: keyOf("paste") }, { id: "act:cut", name: "Remove background", group: "Cut out & upscale" },
     { id: "act:up", name: "Upscale 4×", group: "Cut out & upscale" }, { id: "act:zoom", name: "Zoom into the frame", group: "Zoom" }];
@@ -341,6 +416,7 @@ function items(){ const L = [{ id: "act:paste", name: "Paste from clipboard", gr
     L.push({ id: "nav:" + (n.id || t), name: "Go to " + t, group: "Pages" }); });
   PROJ.seqs.forEach(q => L.push({ id: "seq:" + q.id, name: q.name, group: "Open sequence" }));
   PROJ.bins.forEach(b => L.push({ id: "bin:" + b.id, name: b.path, group: "Show bin" }));
+  try { L.push(...fileItems()); } catch (e) {}
   FEEL_LIST.forEach(([n, c]) => L.push({ id: "feel:" + c.join(","), name: "Ease: " + n, group: "Easing" }));
   const own = LS.get("afq_own", "0") === "1";   // AssetFlow's own items are only listed when asked for: then don't even build them (reading the presets froze the panel for 1-2 s a few seconds after start)
   if (own) { try { if (window._afAnim && window._afAnim.items) L.push(...window._afAnim.items()); } catch (e) {}
@@ -358,6 +434,7 @@ async function runCommand(id){ const i = id.indexOf(":"), kind = id.slice(0, i),
   try {
     if (kind === "act") { if (rest === "paste") return void (await paste()); if (rest === "cut" || rest === "up") { openTab("afi-nav"); return void (await picture(rest)); } if (rest === "zoom") { openTab("afz-nav"); return void $("afq-zload").click(); } }
     if (kind === "seq" || kind === "bin") { await callJ("afq_goto", { kind, id: rest }); return; }
+    if (kind === "as") { const m = await placeFile(rest); toast(m); sentSig = ""; setTimeout(sendItems, 300); return; }
     if (kind === "nav" || kind === "tab") { if (!openTab(rest)) throw new Error("That page isn't there any more"); return; }
     if (kind === "feel") { if (!window._afEase || !window._afEase.quick) throw new Error("Easing isn't loaded"); const m = await window._afEase.quick(rest.split(",").map(Number)); return void toast(m || "✓ Eased", /^⚠/.test(m || "") ? "err" : ""); }
     if (kind === "afx") { const r = await callJ("afq_addafx", { name: rest }); if (r.error) throw new Error(r.error); if (!r.done) throw new Error("Select audio clips in the timeline first."); return void toast("\u2713 " + rest + " on " + r.done + " audio clip" + (r.done === 1 ? "" : "s")); }
@@ -387,7 +464,7 @@ function keysOn(){ if (hk || process.platform !== "win32") return; const ps = pa
       else if (l === "cmd") openBar();
       else if (l.startsWith("clip ")) { const w = hkq.shift(); if (w) { try { w(JSON.parse(l.slice(5))); } catch (e) { w(null); } } }
       else if (l.startsWith("ok")) { me.ready = true; me.palette = /palette/.test(l); $("afq-ksub").textContent = keys ? "✓ ready" : ""; if (me.palette) { sendItems(); try { if (window._afTheme) me.stdin.write(window._afTheme.helperLine() + "\n"); } catch (e) {} } }
-      else if (l === "shown") loadProj().then(ch => { if (ch) sendItems(); });   // the search just opened: bring in new bins / sequences
+      else if (l === "shown") { sendItems(); loadProj().then(ch => { if (ch) { sentSig = ""; sendItems(); } }); }   // the search just opened: bring in new bins / sequences
       else if (l.startsWith("busy")) $("afq-ksub").textContent = "⚠ " + l.slice(5) + " is taken by another app";
       else if (l.startsWith("log ")) blog("helper: " + l.slice(4)); } });
     hk.on("exit", () => { if (hk === me) hk = null; hkq.splice(0).forEach(w => w(null)); $("afq-ksub").textContent = ""; }); hk.on("error", () => { if (hk === me) hk = null; }); } catch (e) { blog("helper: " + e.message); } }
@@ -398,7 +475,7 @@ function helperClip(outPng){ return new Promise(ok => { if (!hk || !hk.ready) re
 /* the list for the search window, sent once (and again when it changes): one line per item */
 const RECENT = path.join(AF, "cmd_recent.json"); let sentSig = "";
 function rememberCmd(id){ try { let r = []; try { r = JSON.parse(fs.readFileSync(RECENT, "utf8")); } catch (e) {} r = [id].concat(r.filter(x => x !== id)).slice(0, 30); fs.mkdirSync(AF, { recursive: true }); fs.writeFileSync(RECENT, JSON.stringify(r)); } catch (e) {} }
-function sendItems(){ if (!hk || !hk.palette) return; try { const L = items(), clean = v => String(v == null ? "" : v).replace(/[\t\r\n]+/g, " "), sig = L.length + "|" + (FX ? FX.length : 0) + "|" + PROJ.bins.length + "|" + PROJ.seqs.length;
+function sendItems(){ if (!hk || !hk.palette) return; try { const L = items(), clean = v => String(v == null ? "" : v).replace(/[\t\r\n]+/g, " "), sig = L.length + "|" + (FX ? FX.length : 0) + "|" + PROJ.bins.length + "|" + PROJ.seqs.length + "|" + L.filter(x => /^as:/.test(x.id)).map(x => x.id + x.group).join("|");
     if (sig === sentSig) return; sentSig = sig; let r = []; try { r = JSON.parse(fs.readFileSync(RECENT, "utf8")); } catch (e) {}
     hk.stdin.write("items " + L.length + "\n" + L.map(x => [x.id, x.name, x.group, x.hint].map(clean).join("\t")).join("\n") + "\nrecent " + r.map(clean).join("\t") + "\n"); } catch (e) { blog("helper items: " + e.message); } }
 function keysChanged(){ const kp = $("afq-kp").value, kc = $("afq-kc").value; LS.set("afq_keymap3", [kp ? "paste=" + kp : "", kc ? "cmd=" + kc : ""].filter(Boolean).join(";") || "none=");

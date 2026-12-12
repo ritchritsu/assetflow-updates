@@ -170,16 +170,16 @@ document.head.appendChild(el("style", null,
 const tgt = (id, label, min, max, unit, step) => '<div class="afl-row"><span>' + label + '</span><input type="range" id="afl-' + id + '" min="' + min + '" max="' + max + '" step="' + (step || 0.5) + '" value="' + LS.get("afl3_" + id, DEF[id]) + '"><b><span id="afl-' + id + '-v"></span> ' + unit + "</b></div>";
 const P = el("div", null,
   '<div class="afl-wrap">' +
-  '<div><div class="afl-h">Audio levels</div><div class="afl-p">Makes every clip equally loud, then a limiter catches the spikes (game sounds, shouts) so nothing ever goes over the ceiling you set. You can undo it.</div></div>' +
+  '<div><div class="afl-h">Audio levels</div><div class="afl-p">Makes every clip the same loudness and stops loud spikes (game sounds, shouts) from going over your max. You can undo it.</div></div>' +
   '<div class="afl-card"><div class="afl-step"><b>1</b>What\'s on each track</div><div id="afl-tracks"><div class="afl-cap">Reading your sequence…</div></div></div>' +
-  '<div class="afl-card"><div class="afl-step"><b>2</b>How loud<span class="sp"></span><div class="afl-seg sm" id="afl-meas"><button data-v="peak">Peaks (meter dB)</button><button data-v="lufs">Loudness (LUFS)</button></div></div>' +
+  '<div class="afl-card"><div class="afl-step"><b>2</b>How loud<span class="sp"></span><div class="afl-seg sm" id="afl-meas"><button data-v="peak">By the meter peaks (dB)</button><button data-v="lufs">By average loudness (LUFS)</button></div></div>' +
   '<div id="afl-pkbody"><div class="afl-pk"><span>Voice loudest peak</span><input type="number" id="afl-vpk" step="0.5" max="0" min="-30"><i>dB</i></div>' +
   '<div class="afl-pk"><span>Voice usually between</span><input type="number" id="afl-vlo" step="0.5" max="0" min="-40"><i>and</i><input type="number" id="afl-vhi" step="0.5" max="0" min="-40"><i>dB</i></div>' +
   '<div class="afl-pk"><span>Music peaks</span><input type="number" id="afl-mpk" step="0.5" max="0" min="-60"><i>dB</i></div>' +
   '<div class="afl-pk"><span>Background music peaks</span><input type="number" id="afl-bpk" step="0.5" max="0" min="-70"><i>dB</i></div>' +
   '<div class="afl-cap">Numbers as you read them on Premiere\'s audio meter. Pick Voice / Music / BG music / SFX for each track in step 1. <button class="afl-link" id="afl-pkreset">Back to my defaults</button></div></div>' +
   '<div id="afl-lubody"><div class="afl-chips" id="afl-chips"></div><div class="afl-cap" id="afl-chipcap"></div></div></div>' +
-  '<div class="afl-card"><div class="afl-step"><b>3</b>Limiter (catches the spikes)</div><div class="afl-seg" id="afl-mode" style="display:inline-flex"><button data-v="mix">On the Mix track</button><button data-v="files">In new audio files</button><button data-v="off">Off</button></div>' +
+  '<div class="afl-card"><div class="afl-step"><b>3</b>Spike catcher (limiter)</div><div class="afl-seg" id="afl-mode" style="display:inline-flex"><button data-v="mix">On the Mix track</button><button data-v="files">In new audio files</button><button data-v="off">Off</button></div>' +
   '<div id="afl-mixbody" style="margin-top:10px"><button class="afl-btn" id="afl-addmix">Add a limiter to the Mix track</button><div class="afl-cap" id="afl-mixcap"></div></div>' +
   '<div id="afl-limbody" style="margin-top:6px">' + tgt("ceil", "Ceiling", -12, -0.5, "dB") +
   '<div class="afl-row"><span>Release</span><div class="afl-seg" id="afl-rel"></div></div></div>' +
@@ -197,7 +197,7 @@ const prog = f => { $("afl-go").style.setProperty("--p", f == null ? "0%" : Math
 const res = (kind, html) => { const r = $("afl-res"); r.className = "afl-res" + (html ? " show " + kind : ""); r.innerHTML = html || ""; };
 let voiceT = +LS.get("afl3_voice", DEF.voice), relMs = +LS.get("afl3_rel", 150), mode = LS.get("afl3_mode", "mix"), limOn = mode === "files";
 const showT = () => ["music", "sfx", "ceil"].forEach(k => { $("afl-" + k + "-v").textContent = (+$("afl-" + k).value).toFixed(1).replace(/\.0$/, ""); });
-function limCap(){ $("afl-limcap").textContent = mode === "files" ? "Writes leveled + limited audio and swaps it in on the same track, linked to the video. Nothing goes above " + (+$("afl-ceil").value) + " dB. " + ({ 50: "Fast release grabs every spike, can sound a bit tight.", 150: "Normal release: clean on voice.", 400: "Smooth release: most natural." })[relMs]
+function limCap(){ $("afl-limcap").textContent = mode === "files" ? "Writes leveled + limited audio and swaps it in on the same track, linked to the video. Nothing goes above " + (+$("afl-ceil").value) + " dB. " + ({ 50: "Fast: catches every spike, can sound a bit squashed.", 150: "Normal: clean on voice.", 400: "Smooth: most natural." })[relMs]
   : mode === "mix" ? "Fastest: Fix only sets each clip's volume (your clips stay as they are), and one limiter on the Mix track catches every spike. Change its settings any time in the Audio Track Mixer while you listen."
   : "No limiter: every clip is turned up only as far as its loudest spike allows, so spiky clips stay quieter."; }
 function drawChips(){ const box = $("afl-chips"); box.innerHTML = ""; let hit = null;

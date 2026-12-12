@@ -31,6 +31,10 @@ const CSS = [
   ".afez-log>summary:hover{color:var(--text2,#bbb)}",
   "#afez-dl .btn-row{margin-top:12px}",
   "#afez-dl #dl-start-btn{padding-top:10px;padding-bottom:10px;font-size:12px}",
+  ".afez-hrow{display:flex;align-items:center;gap:8px}.afez-hrow .afez-h{flex:1}",
+  ".afez-link{background:none;border:0;padding:0;color:var(--text3,#888);font:inherit;font-size:10.5px;cursor:pointer}.afez-link:hover{color:var(--text,#eee);text-decoration:underline}",
+  ".afez-pl{display:none;margin-top:8px;padding:8px 10px;border-radius:9px;background:rgba(var(--acc-rgb,10,132,255),.1);border:1px solid rgba(var(--acc-rgb,10,132,255),.28);font-size:10.5px;color:var(--text2,#bbb);line-height:1.45}",
+  ".afez-pl.on{display:block}.afez-pl .b{display:flex;gap:6px;margin-top:6px}.afez-pl button{flex:1;border:1px solid var(--border2,rgba(255,255,255,.14));background:var(--bg3,#262626);color:var(--text,#eee);border-radius:7px;padding:5px 6px;font:inherit;font-size:10.5px;cursor:pointer}.afez-pl button:hover{border-color:var(--accent,#0a84ff)}",
   /* page Options toggle: .afez-adv bits stay hidden until it is on */
   ".afez-scope:not(.afez-o) .afez-adv{display:none!important}",
   ".afez-tog{display:flex;align-items:center;gap:6px;width:100%;margin:8px 0 2px;padding:7px 2px;background:none;border:0;border-top:1px solid var(--border,rgba(255,255,255,.08));color:var(--text3,#888);font:inherit;font-size:10.5px;font-weight:600;cursor:pointer;text-align:left}",
@@ -71,10 +75,24 @@ function easyDownloads(){
 
   /* 1. paste links */
   const t1 = urlSec.querySelector(".section-title"); if (t1) t1.style.display = "none";
-  const h = document.createElement("div"); h.className = "afez-h"; h.textContent = "Paste YouTube links"; urlSec.insertBefore(h, urlSec.firstChild);
+  const hr = document.createElement("div"); hr.className = "afez-hrow"; hr.innerHTML = '<div class="afez-h">Paste YouTube links</div><button type="button" class="afez-link" id="afez-dl-clear">Clear</button>'; urlSec.insertBefore(hr, urlSec.firstChild);
+  /* the links you leave here stay for next time (first run keeps what was there) */
+  const saved = LSget("af_dl_urls"); if (saved !== null) urls.value = saved;
+  const keepUrls = () => LSset("af_dl_urls", urls.value);
+  $("afez-dl-clear").onclick = () => { urls.value = ""; keepUrls(); plCheck(); urls.focus(); };
+  /* a video link copied from inside a playlist (watch?v=..&list=..) downloads the whole playlist: say so, one tap to choose */
+  const pl = document.createElement("div"); pl.className = "afez-pl"; pl.id = "afez-dl-pl";
+  pl.innerHTML = '<span>Some links are a video <b>inside a playlist</b>. Download the whole playlist, or just those videos?</span><div class="b"><button type="button" data-v="all">Whole playlist</button><button type="button" data-v="one">Just the video</button></div>';
+  const isMixed = l => /[?&]v=[\w-]{6,}/.test(l) && /[?&]list=/.test(l);
+  const plCheck = () => { const lines = urls.value.split("\n"), mixed = lines.some(isMixed); pl.classList.toggle("on", mixed && LSget("afez-dl-plseen-" + lines.filter(isMixed).join("|")) !== "1"); };
+  pl.addEventListener("click", e => { const b = e.target.closest("button"); if (!b) return; const lines = urls.value.split("\n");
+    if (b.dataset.v === "one") urls.value = lines.map(l => { if (!isMixed(l)) return l; try { const u = new URL(l.trim()); ["list", "index", "start_radio", "pp"].forEach(k => u.searchParams.delete(k)); return u.toString(); } catch (x) { return l.replace(/[&?](list|index|start_radio|pp)=[^&]*/g, ""); } }).join("\n");
+    else LSset("afez-dl-plseen-" + lines.filter(isMixed).join("|"), "1");
+    keepUrls(); plCheck(); });
+  urls.addEventListener("input", () => { keepUrls(); plCheck(); });
   urls.rows = 4; urls.placeholder = "Paste YouTube links here (videos or playlists), one per line";
   const oldHint = urlSec.querySelector(".setting-hint"); if (oldHint) oldHint.style.display = "none";
-  const hint = document.createElement("div"); hint.className = "afez-hint"; hint.textContent = "Anything you already downloaded is skipped."; urlSec.appendChild(hint);
+  const hint = document.createElement("div"); hint.className = "afez-hint"; hint.textContent = "Anything you already downloaded is skipped."; urlSec.appendChild(hint); urlSec.appendChild(pl); plCheck();
 
   /* 2. audio or video (drives the original MP4 switch, which stays the real setting) */
   const seg = document.createElement("div"); seg.className = "afez-seg"; seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-label", "Download as");
@@ -160,7 +178,7 @@ function easyLevels(){ const P = $("afl-panel"), go = $("afl-go"); if (!P || !go
   clamp(P.querySelector(".afl-p"));
   adv(rowOf("afl-meas", ".afl-card"), rowOf("afl-mode", ".afl-card"), P.querySelector("details.afl-more"));
   const tip = [...P.querySelectorAll(".afl-cap")].find(c => /^Tip:/.test(c.textContent.trim())); adv(tip);
-  const more = P.querySelector("details.afl-more"), t = optToggle(P, "afez-levels", "Loudness targets and limiter");
+  const more = P.querySelector("details.afl-more"), t = optToggle(P, "afez-levels", "How loud, and spike control");
   more ? more.parentNode.insertBefore(t, more) : go.parentNode.appendChild(t); return true; }
 
 /* ---------------- Stick it ---------------- */
@@ -209,7 +227,7 @@ function easySettings(){ const P = $("settings-panel"), B = P && P.querySelector
   const mark = () => { B.querySelectorAll(":scope > .setting-section").forEach(sec => { const t = sec.querySelector(":scope > .section-title"); if (t && !SET_KEEP.test(t.textContent.trim())) sec.classList.add("afez-adv"); });
     ["clear-recent-settings-btn", "clear-all-btn"].forEach(id => { const e = $(id); if (e) adv(e.closest(".btn-row")); });
     const ex = $("extra-paths"); if (ex && ex.parentNode && ex.parentNode.querySelectorAll("input,textarea,select").length === 1) adv(ex.parentNode);
-    if (!B.querySelector(":scope > .afez-tog")) { const t = optToggle(B, "afez-settings", "Advanced settings (scanning, presets, audio analysis, Freesound, maintenance)");
+    if (!B.querySelector(":scope > .afez-tog")) { const t = optToggle(B, "afez-settings", "More settings (folders, presets, sound tags, Freesound, clean-up)");
       const root = [...B.querySelectorAll(":scope > .setting-section")].find(x => /assets root folder/i.test((x.querySelector(".section-title") || {}).textContent || ""));
       B.insertBefore(t, root ? root.nextSibling : save.closest(".btn-row")); } };
   mark(); new MutationObserver(() => { if (!B._afezBusy) { B._afezBusy = 1; requestAnimationFrame(() => { B._afezBusy = 0; mark(); }); } }).observe(B, { childList: true }); return true; }

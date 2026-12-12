@@ -182,6 +182,7 @@ function afa_preset(js){
       else if (F.m === "AE.ADBE Opacity" || F.dn === "Opacity") comp = afa_comp(C, "Opacity");
       else if (F.dn === "Transform") { comp = afa_ours(seq, L[c][1], C, true); if (!comp) { missing[F.dn] = 1; continue; } }   /* into the clip's one AssetFlow Transform */
       else { comp = afa_newest(C, F.dn, 0);   /* the same effect again: reuse it instead of stacking another */
+        if (!comp && F.only) continue;   /* only: change it if the clip has one (e.g. turn off a glow an earlier look added), never add it */
         if (!comp) { var q = afa_qeItem(seq, L[c][1], C), fx = null; try { fx = qe.project.getVideoEffectByName(F.dn); } catch (e) {}
           if (!q || !fx) { missing[F.dn] = 1; continue; }
           var n0 = afa_count(C, F.dn); try { q.addVideoEffect(fx); } catch (e) { missing[F.dn] = 1; continue; }
@@ -376,4 +377,65 @@ function afa_mkr(C, name, a, b){ try { var M = C.projectItem.getMarkers(), m = M
     while (m) { try { if (String(m.comments) === "AssetFlow preset" && m.start.seconds <= b + 0.01 && m.end.seconds >= a - 0.01) del.push(m); } catch (e) {} m = M.getNextMarker(m); }
     for (var i = 0; i < del.length; i++) { try { M.deleteMarker(del[i]); } catch (e) {} }
     var k = M.createMarker(a); k.name = name; k.comments = "AssetFlow preset"; try { var t = new Time(); t.seconds = Math.max(b, a + 0.04); k.end = t; } catch (e) {} try { k.setColorByIndex(5); } catch (e) {} return true; } catch (e) { if (!AFA_ERR) AFA_ERR = "marker: " + e; return false; } }
+/* ---------- 🎨 Color looks: a new adjustment layer over the selected clips (or 5 s at the playhead) ----------
+   Scripts can't make a new adjustment layer, so the project's own one is reused (File > New > Adjustment Layer once). */
+function afcl_findAdj(bin, depth){ if (!bin || depth > 4) return null; var i, c, n = 0;
+  for (i = 0; i < bin.children.numItems && n < 4000; i++, n++) { c = bin.children[i];
+    try { if (c.type === ProjectItemType.BIN) { var f = afcl_findAdj(c, depth + 1); if (f) return f; continue; } } catch (e) {}
+    try { if (typeof c.isAdjustmentLayer === "function" && c.isAdjustmentLayer()) return c; } catch (e) {}
+    try { var mp = ""; try { mp = String(c.getMediaPath() || ""); } catch (e2) {} if (c.type === ProjectItemType.CLIP && !mp && /adjust/i.test(c.name)) return c; } catch (e) {} }
+  return null; }
+function afcl_adj(js){ var seq = app.project.activeSequence; if (!seq) return afa_json({ error: "Open a sequence in Premiere first." });
+  var pi = afcl_findAdj(app.project.rootItem, 0); if (!pi) return afa_json({ error: "noadj" });
+  var L = afa_selected(seq), a = 1e9, b = -1e9, top = -1, i, t;
+  for (i = 0; i < L.length; i++) { var C = L[i][0]; if (C.start.seconds < a) a = C.start.seconds; if (C.end.seconds > b) b = C.end.seconds; if (L[i][1] > top) top = L[i][1]; }
+  if (!L.length) { a = seq.getPlayerPosition().seconds; b = a + 5; }
+  var tracks = seq.videoTracks, ti = -1;
+  for (t = top + 1; t < tracks.numTracks; t++) if (afq_trackFree(tracks[t], a, b)) { ti = t; break; }
+  if (ti < 0) { try { app.enableQE(); qe.project.getActiveSequence().addTracks(1, seq.videoTracks.numTracks, 0); } catch (e) {}
+    tracks = seq.videoTracks; ti = tracks.numTracks - 1; if (ti <= top || !afq_trackFree(tracks[ti], a, b)) return afa_json({ error: "No free video track above your clips: add one, then try again." }); }
+  var at = new Time(); at.seconds = a;
+  try { tracks[ti].overwriteClip(pi, at.ticks); } catch (e) { try { tracks[ti].overwriteClip(pi, a); } catch (e2) { return afa_json({ error: "Premiere wouldn't place the adjustment layer: " + e2 }); } }
+  var it = null, cl = tracks[ti].clips; for (i = 0; i < cl.numItems; i++) if (Math.abs(cl[i].start.seconds - a) < 0.02) { it = cl[i]; break; }
+  if (!it) return afa_json({ error: "The adjustment layer didn't land on the timeline." });
+  var trim = true; if (Math.abs(it.end.seconds - b) > 0.02) { try { var e = new Time(); e.seconds = b; it.end = e; } catch (e3) {} if (Math.abs(it.end.seconds - b) > 0.02) { try { it.end = b; } catch (e4) {} } trim = Math.abs(it.end.seconds - b) <= 0.05; }
+  try { for (t = 0; t < seq.videoTracks.numTracks; t++) { var cc = seq.videoTracks[t].clips; for (i = 0; i < cc.numItems; i++) if (cc[i].isSelected()) cc[i].setSelected(false, true); }
+    for (t = 0; t < seq.audioTracks.numTracks; t++) { var ca = seq.audioTracks[t].clips; for (i = 0; i < ca.numItems; i++) if (ca[i].isSelected()) ca[i].setSelected(false, true); } } catch (e5) {}
+  try { it.setSelected(true, true); } catch (e6) {}
+  return afa_json({ t: ti, a: a, b: b, trim: trim, name: pi.name }); }
+/* ---------- 🎨 Color looks: a LUT in Lumetri Color's Creative › Look ----------
+   Scripts can't use Lumetri's "Browse…", so AssetFlow tries the known ways and the panel checks a rendered frame to see which one
+   Premiere really takes. Lumetri's list (any Premiere version): [path] [data] "Look" menu, hidden "Look", "Intensity"; the same shape
+   for "Input LUT" near the top. js: {path, k: Look Intensity 0..200, route: "look" (path + menu 1) | "asset" (LookAsset) | "input"
+   (Input LUT path + menu 1) | "idx" (menu number js.idx, for LUTs in Premiere's own Look list), off: 1 = no look, probe: 1 = only report} */
+function afcl_find(cp, name, from){ for (var j = from || 0; j < cp.properties.numItems; j++) if (afa_nn(cp.properties[j].displayName) === name) return j; return -1; }
+function afcl_str(P){ try { var v = P.getValue(); return v === null || v === undefined ? "" : String(v).slice(0, 160); } catch (e) { return "!" + e; } }
+function afcl_lut(js){ var J = eval("(" + js + ")"), seq = app.project.activeSequence; if (!seq) return afa_json({ error: "Open a sequence in Premiere first." });
+  var L = afa_selected(seq); if (!L.length) return afa_json({ error: "Select one or more clips on the timeline first." });
+  var done = 0, err = "", spans = [], info = "", added = 0, ph = 0; try { ph = seq.getPlayerPosition().seconds; } catch (e) {}
+  for (var c = 0; c < L.length; c++) { var C = L[c][0], cp = afa_newest(C, "Lumetri Color", 0);
+    if (!cp && (J.off || J.probe)) { spans.push([C.start.seconds, C.end.seconds]); continue; }
+    if (!cp) { var q = afa_qeItem(seq, L[c][1], C), fx = null; try { fx = qe.project.getVideoEffectByName("Lumetri Color"); } catch (e) {}
+      if (!q || !fx) { err = "nolumetri"; continue; } var n0 = afa_count(C, "Lumetri Color"); try { q.addVideoEffect(fx); } catch (e) { err = "nolumetri"; continue; }
+      cp = afa_newest(C, "Lumetri Color", n0); if (!cp) { err = "nolumetri"; continue; } added++; }
+    var lk = afcl_find(cp, "Look"), il = afcl_find(cp, "Input LUT"), m = J.route === "input" ? il : lk;
+    if (m < 2) { err = "This Premiere's Lumetri Color has no Look setting AssetFlow can find."; continue; }
+    var menu = cp.properties[m], pathP = cp.properties[m - 2], kI = afcl_find(cp, "Intensity", lk + 1), asset = afcl_find(cp, "LookAsset");
+    if (!info) info = "look@" + lk + " in@" + il + " int@" + kI + " asset@" + asset + " was[" + afcl_str(pathP) + "|" + afcl_str(menu) + "]";
+    if (J.probe) { done++; spans.push([C.start.seconds, C.end.seconds]); continue; }
+    try {
+      if (J.off) { if (lk >= 2) cp.properties[lk].setValue(0, true); if (J.input0 && il >= 2) cp.properties[il].setValue(0, true); }
+      else if (J.route === "idx") { menu.setValue(J.idx, true); }
+      else if (J.route === "asset") { if (asset < 0) throw new Error("no LookAsset"); cp.properties[asset].setValue(J.path, true); }
+      else { menu.setValue(0, true); pathP.setValue(J.path, true); menu.setValue(1, true); }
+      if (!J.off && J.route !== "input" && kI > 0 && typeof J.k === "number") cp.properties[kI].setValue(J.k, true);
+      done++; spans.push([C.start.seconds, C.end.seconds]);
+    } catch (e) { if (!err) err = String(e); } }
+  return afa_json({ done: done, err: err, spans: spans, ph: ph, info: info, added: added }); }
+/* where things live: Premiere's own Creative LUTs (to list them) and your Adobe LUT folder (Premiere adds .cube files there to the Look menu at start) */
+function afcl_dirs(){ var o = { app: "", user: "", own: [] }, i;
+  try { o.app = Folder.appPackage.fsName; } catch (e) {} try { o.user = Folder.userData.fsName; } catch (e) {}
+  var tries = [o.app + "/Lumetri/LUTs/Creative", o.app + "/Contents/Lumetri/LUTs/Creative"];
+  for (i = 0; i < tries.length && !o.own.length; i++) { try { var F = new Folder(tries[i]); if (!F.exists) continue; var fl = F.getFiles(); for (var j = 0; j < fl.length; j++) if (fl[j] instanceof File) o.own.push(fl[j].fsName); o.ownDir = F.fsName; } catch (e) {} }
+  return afa_json(o); }
 "afa ok";

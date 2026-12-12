@@ -66,7 +66,7 @@ page("aftr-nav", "🔀", "Transitions", '<div class="afq-h">🔀 Transitions</di
   '<div class="afm-view" id="aftr-view"><img id="aftr-a" alt="" draggable="false"><img id="aftr-b" alt="" draggable="false" style="display:none"><div class="afm-ov" id="aftr-ov"></div><div class="afq-empty" id="aftr-empty">Pick a cut to preview on your own shots</div></div>' +
   '<div class="afq-seg afm-tabs" id="aftr-set"><button data-v="own">⚡ AssetFlow moves</button><button data-v="pr">🎬 Premiere\'s own <span id="aftr-n"></span></button></div>' +
   '<div id="aftr-own"><div class="afm-grid" id="aftr-grid">' + TR.map(([k, i, n]) => '<button class="afm-tile" data-k="' + k + '"><b>' + i + "</b>" + n + "</button>").join("") + "</div>" +
-  '<div class="afq-sub">Seamless camera moves as keyframes on each clip: they work on any footage, need no extra frames, and you can tweak them in Effect Controls.</div></div>' +
+  '<div class="afq-sub">Camera moves made with keyframes. They work on any clip, and you can change them later in Effect Controls.</div></div>' +
   '<div id="aftr-pr" style="display:none"><div class="afm-q"><input id="aftr-q" placeholder="Search Premiere\'s transitions…" autocomplete="off" spellcheck="false"></div>' +
   '<div class="afm-chips" id="aftr-cat">' + NB.map(([k, n]) => '<button data-v="' + k + '">' + n + "</button>").join("") + "</div>" +
   '<div class="afm-list" id="aftr-list"></div></div></div>' +
@@ -313,26 +313,39 @@ document.head.appendChild(el("style", null,
   ".afmm-list{display:flex;flex-direction:column;gap:4px}.afmm-row{display:flex;align-items:center;gap:8px;padding:5px 7px;border-radius:8px;background:rgba(255,255,255,.035);border:1px solid transparent}.afmm-row:hover{border-color:rgba(255,255,255,.18)}" +
   ".afmm-row .pl{flex:none;width:28px;height:28px;border-radius:50%;border:0;background:var(--accent,#0a84ff);color:#fff;cursor:pointer;font-size:11px}.afmm-row .pl.on{background:#ff453a}.afmm-row .nm{flex:1;min-width:0;font-size:12px;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}" +
   ".afmm-row .add{flex:none}.afmm-row.done .nm:after{content:' ✓';color:#5bd17f}.afmm-more{width:100%;margin-top:6px}"));
-const MTAGS = { gif: ["bruh", "reaction", "shocked", "laughing", "sigma", "skull", "crying", "wow", "facepalm", "cat"], clip: ["bruh", "laugh", "fail", "wow", "anime", "cat"], snd: ["vine boom", "bruh", "fahhh", "metal pipe", "rizz", "sad violin", "airhorn", "anime wow", "emotional damage", "windows error"] };
+const MTAGS = { gif: ["bruh", "reaction", "shocked", "laughing", "sigma", "skull", "crying", "wow", "facepalm", "cat", "dog", "side eye", "confused", "awkward", "nope", "yes", "dance", "clapping", "mind blown", "rage", "sad", "cringe", "thumbs up", "eye roll", "monkey", "spongebob", "anime", "rizz", "brainrot", "hello"],
+  clip: ["bruh", "laugh", "fail", "wow", "anime", "cat", "dog", "scream", "dance", "sad", "angry", "shocked", "spongebob", "movie", "meme"],
+  snd: ["vine boom", "bruh", "fahhh", "metal pipe", "rizz", "sad violin", "airhorn", "anime wow", "emotional damage", "windows error", "oh no", "sus", "bonk", "fart", "wow", "laugh track", "dramatic", "whoosh", "ding", "boing", "taco bell", "john cena", "mlg", "error", "spongebob", "among us", "cricket", "suspense", "nope", "yeet"] };
 let mq = "", mpage = 1, mbusy = false, mlist = [], maudio = null;
 const mkind = seg("afmm-kind", "afmm_kind", "gif", () => { $("afmm-q").value = ""; drawTags(); msearch(true); });
 function drawTags(){ $("afmm-tags").innerHTML = MTAGS[mkind()].map(t => "<button>" + esc(t) + "</button>").join("");
   $("afmm-tags").querySelectorAll("button").forEach(b => b.onclick = () => { $("afmm-q").value = b.textContent; msearch(true); }); }
 const ok = p => p.status === "fulfilled" ? p.value : [];
+/* No cap: every "More" (or scrolling to the bottom) loads the next set. GIFs and clips go through more and more related
+   searches on Tenor (GIFs + stickers) and KLIPY, so the list keeps going; sounds page through MyInstants. */
+const GVAR = ["%", "% meme", "% reaction", "% funny", "%", "% face", "% cartoon", "% anime", "% cat", "% dog", "% movie", "% tiktok"];
+const GTREND = ["", "meme", "reaction", "funny", "trending", "brainrot", "skull", "laughing", "shocked", "cringe", "dance", "cat", "dog", "anime", "sad", "wow", "awkward", "sigma", "fail", "hype"];
 async function fetchKind(kind, q, pg){ const T = "https://tenor.com/", K = "https://klipy.com/", M = "https://www.myinstants.com/en/";
-  if (kind === "snd") { const r = instantsParse(await get(q ? M + "search/?name=" + encodeURIComponent(q) + (pg > 1 ? "&page=" + pg : "") : pg > 1 ? M + "index/us/?page=" + pg : M + "trending/")); return { items: r.items, more: r.items.length >= 20 }; }
-  if (kind === "clip") { if (!q) { const [k, t] = await Promise.allSettled([get(K + "clips").then(klipyParse), get(T + "search/meme-gifs").then(tenorParse)]); return { items: ok(k).concat(ok(t).filter(x => x.audio)), more: false }; }
-    const [t, t2] = await Promise.allSettled([get(T + "search/" + slug(q) + "-gifs").then(tenorParse), get(T + "search/" + slug(q) + "-meme-gifs").then(tenorParse)]); return { items: ok(t).concat(ok(t2)).filter(x => x.audio), more: false }; }
-  const [t, k] = await Promise.allSettled([get(q ? T + "search/" + slug(q) + "-gifs" : T).then(tenorParse), get(q ? K + "search/" + encodeURIComponent(q) : K + "gifs").then(klipyParse)]);
-  if (t.status === "rejected" && k.status === "rejected") throw t.reason;
-  const a = ok(t), b = ok(k), mix = []; for (let i = 0; i < Math.max(a.length, b.length); i++) { if (a[i]) mix.push(a[i]); if (b[i]) mix.push(b[i]); }   // both sources, mixed
-  return { items: mix, more: false }; }
-async function msearch(fresh){ if (mbusy) return; const q = $("afmm-q").value.trim(), kind = mkind(); if (fresh) { mq = q; mpage = 1; mlist = []; $("afmm-res").innerHTML = ""; }
+  if (kind === "snd") { const r = instantsParse(await get(q ? M + "search/?name=" + encodeURIComponent(q) + (pg > 1 ? "&page=" + pg : "") : pg > 1 ? M + "index/us/?page=" + pg : M + "trending/")); return { items: r.items, more: r.items.length >= 20 || r.more }; }
+  const words = q ? GVAR.map(v => v.replace("%", q)) : GTREND, i = pg - 1; if (i >= words.length) return { items: [], more: false };
+  const w = words[i], tq = w ? T + "search/" + slug(w) : "", more = pg < words.length;
+  if (kind === "clip") { const L = [w ? get(K + "search/" + encodeURIComponent(w)).then(klipyParse) : get(K + "clips").then(klipyParse), w ? get(tq + "-gifs").then(tenorParse) : get(T + "search/meme-gifs").then(tenorParse)];
+    if (i === 0 && q) L.push(get(tq + "-meme-gifs").then(tenorParse));
+    const R = await Promise.allSettled(L); return { items: [].concat(...R.map(ok)).filter(x => x.audio || x.clip), more }; }
+  const L = [w ? get(tq + "-gifs").then(tenorParse) : get(T).then(tenorParse), get(w ? K + "search/" + encodeURIComponent(w) : K + "gifs").then(klipyParse)];
+  if (w && i % 2 === 0) L.push(get(tq + "-stickers").then(tenorParse));
+  const R = await Promise.allSettled(L); if (R.every(r => r.status === "rejected")) throw R[0].reason;
+  const lists = R.map(ok), mix = []; for (let j = 0; j < Math.max(...lists.map(l => l.length)); j++) lists.forEach(l => { if (l[j]) mix.push(l[j]); });   // all sources, mixed
+  return { items: mix, more }; }
+let mgen = 0;
+async function msearch(fresh){ if (mbusy && !fresh) return; const q = $("afmm-q").value.trim(), kind = mkind(); if (fresh) { mgen++; mq = q; mpage = 1; mlist = []; $("afmm-res").innerHTML = ""; } const my = mgen;
   mbusy = true; $("afmm-sub").textContent = q ? "Searching…" : "Getting what's trending…"; res("afmm-msg", "", "");
-  try { const r = await fetchKind(kind, mq, mpage), seen = new Set(mlist.map(x => x.id)), L = r.items.filter(x => !seen.has(x.id) && seen.add(x.id)); mlist = mlist.concat(L); mdraw(L, r.more);
-    $("afmm-sub").textContent = mlist.length ? (mq ? mlist.length + " results" : "Trending now") + " · " + (kind === "snd" ? "▶ to hear, click the name to put it on the timeline" : "hover to play, click to put it on the timeline") : (kind === "clip" && mq ? "No clips with sound for that. Try the GIFs tab." : "Nothing found. Try other words."); }
-  catch (e) { $("afmm-sub").textContent = ""; res("afmm-msg", "err", "Couldn't reach the meme sites: " + esc(e.message)); } finally { mbusy = false; } }
-function mdraw(L, more){ const box = $("afmm-res"), kind = mkind(); box.querySelector(".afmm-more") && box.querySelector(".afmm-more").remove();
+  try { let r, L = [], tries = 0; const seen = new Set(mlist.map(x => x.id));
+    for (;;) { r = await fetchKind(kind, mq, mpage); if (my !== mgen) return; L = L.concat(r.items.filter(x => !seen.has(x.id) && seen.add(x.id))); if (L.length >= 6 || !r.more || ++tries > 3) break; mpage++; }
+    mlist = mlist.concat(L); mdraw(L, r.more, L.length >= 6);
+    $("afmm-sub").textContent = mlist.length ? (mq ? mlist.length + " results" + (r.more ? " so far" : "") : "Trending now") + " · " + (kind === "snd" ? "▶ to hear, click the name to put it on the timeline" : "hover to play, click to put it on the timeline") : (kind === "clip" && mq ? "No clips with sound for that. Try the GIFs tab." : "Nothing found. Try other words."); }
+  catch (e) { if (my === mgen) { $("afmm-sub").textContent = ""; res("afmm-msg", "err", "Couldn't reach the meme sites: " + esc(e.message)); } } finally { if (my === mgen) mbusy = false; } }
+function mdraw(L, more, auto){ const box = $("afmm-res"), kind = mkind(); box.querySelector(".afmm-more") && box.querySelector(".afmm-more").remove();
   let wrap = box.firstElementChild; if (!wrap || wrap.classList.contains("afmm-more")) { wrap = el("div", kind === "snd" ? "afmm-list" : "afmm-grid"); box.prepend(wrap); }
   L.forEach(it => {
     if (it.sound) { const r = el("div", "afmm-row", '<button class="pl" title="Hear it">▶</button><span class="nm" title="Put it on the timeline"></span><button class="afq-btn add">+ Timeline</button>'); r.querySelector(".nm").textContent = it.title;
@@ -343,7 +356,8 @@ function mdraw(L, more){ const box = $("afmm-res"), kind = mkind(); box.querySel
         x.play().catch(() => { if (v !== x) return; x.muted = true; x.play().catch(() => {}); }); } else im.src = it.thumb; };   /* the mouse may leave before play() answers */
     d.onmouseleave = () => { if (v) { v.pause(); v.remove(); v = null; } im.src = it.still || it.thumb; };
     d.onclick = () => mplace(it, d); wrap.appendChild(d); });
-  if (more) { const b = el("button", "afq-btn afmm-more", "More"); b.onclick = () => { mpage++; msearch(false); }; box.appendChild(b); } }
+  if (more) { const b = el("button", "afq-btn afmm-more", "Load more"); b.onclick = () => { if (mbusy) return; mpage++; msearch(false); }; box.appendChild(b);
+    try { if (auto && window.IntersectionObserver) { const io = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting) && b.isConnected && !mbusy) { io.disconnect(); b.click(); } }, { rootMargin: "300px" }); io.observe(b); } } catch (e) {} } }
 function mplay(url, btn){ if (maudio) { maudio.pause(); const was = maudio._b; maudio = null; if (was) { was.textContent = "▶"; was.classList.remove("on"); } if (was === btn) return; }
   const a = new Audio(url); a._b = btn; a.volume = 0.8; maudio = a; btn.textContent = "■"; btn.classList.add("on"); a.onended = () => { btn.textContent = "▶"; btn.classList.remove("on"); if (maudio === a) maudio = null; }; a.play().catch(() => { btn.textContent = "▶"; btn.classList.remove("on"); }); }
 async function mplace(it, d){ if (d.classList.contains("busy")) return; d.classList.add("busy");

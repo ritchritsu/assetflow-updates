@@ -40,7 +40,7 @@ async function setup(step){
 /* ---------- the tracking server (keeps the AI loaded between clicks) ---------- */
 let srv = null, seq = 0; const waiting = new Map();
 let srvVer = 0;
-const engineVer = () => ["af_track.py", "af_plane.py", "af_photo3d.py", "af_imgai.py"].reduce((n, f) => { try { return n + fs.statSync(path.join(extDir(), f)).mtimeMs; } catch (e) { return n; } }, 0);   // any engine file updated: restart it
+const engineVer = () => ["af_track.py", "af_plane.py", "af_photo3d.py", "af_imgai.py", "af_smooth.py"].reduce((n, f) => { try { return n + fs.statSync(path.join(extDir(), f)).mtimeMs; } catch (e) { return n; } }, 0);   // any engine file updated: restart it
 function server(){
   if (srv && !srv.killed && srv.exitCode == null && srvVer === engineVer()) return srv;
   if (srv) { try { cp.exec("taskkill /pid " + srv.pid + " /T /F"); } catch (e) { try { srv.kill(); } catch (_) {} } srv = null; }   // engine updated: restart it
@@ -51,7 +51,7 @@ function server(){
   srv.stdout.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); let m; try { m = JSON.parse(l); } catch (e) { continue; }
     const w = m.id != null && waiting.get(m.id);
     if (m.ev === "stage" || m.ev === "prog") { (w ? w.on : onAny)(m); continue; }
-    if (w && (m.ev === "error" || ["frame", "preview", "track", "probe", "calib", "diffbox", "blur", "captions", "plane", "stickrender", "photo3d", "imgai", "behind", "card"].includes(m.ev))) { waiting.delete(m.id); m.ev === "error" ? (blog("error " + m.msg + " " + (m.tb || "")), w.bad(new Error(m.msg))) : w.ok(m); } } });
+    if (w && (m.ev === "error" || ["frame", "preview", "track", "probe", "calib", "diffbox", "blur", "captions", "plane", "stickrender", "photo3d", "imgai", "behind", "card", "vidup", "slowmo"].includes(m.ev))) { waiting.delete(m.id); m.ev === "error" ? (blog("error " + m.msg + " " + (m.tb || "")), w.bad(new Error(m.msg))) : w.ok(m); } } });
   srv.stderr.on("data", d => { err = (err + d).slice(-3000); const m = /(\d+)%\|/.exec(String(d)); if (m && /Download|\.safetensors|model/i.test(String(d))) { const msg = { ev: "stage", msg: "Downloading the AI (one time)… " + m[1] + "%" }; onAny(msg); waiting.forEach(w => { try { w.on && w.on(msg); } catch (e) {} }); } });
   srv.on("close", c => { const tail = err.trim().split("\n").slice(-2).join(" "); waiting.forEach(w => w.bad(new Error("The tracking AI stopped" + (tail ? ": " + tail.slice(-200) : "")))); waiting.clear(); srv = null; });
   return srv; }
@@ -82,7 +82,7 @@ document.head.appendChild(el("style", null,
   ".afk-row{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--text2,#bbb);margin-top:8px}.afk-row input[type=range]{flex:1}.afk-chk{display:flex;gap:12px;font-size:11px;color:var(--text2,#bbb)}" +
   ".afk-res{display:none;border-radius:10px;padding:12px;font-size:11.5px;line-height:1.55;color:var(--text,#ddd)}.afk-res.show{display:block}.afk-res.ok{background:rgba(52,199,89,.08);border:1px solid rgba(52,199,89,.25)}.afk-res.err{background:rgba(255,90,90,.08);border:1px solid rgba(255,90,90,.25)}.afk-res .t{font-weight:600;margin-bottom:2px}"));
 const Pn = el("div", null,
-  '<div class="afk-wrap"><div><div class="afk-h">Track</div><div class="afk-p">Click an object: AI on your graphics card follows it through the clip, and your title / image follows along. Or steady the shot on it.</div></div>' +
+  '<div class="afk-wrap"><div><div class="afk-h">Track</div><div class="afk-p">Click something in your clip: your title or picture follows it around. Or keep the shot steady on it.</div></div>' +
   '<div class="afk-card" id="afk-setup" style="display:none"><div class="afk-step"><b>✦</b>One-time setup</div><div class="afk-p">Downloads the tracking AI (about 0.5 GB, more if Isolate voice isn\'t set up yet).</div><button class="afk-go" id="afk-inst" style="margin-top:10px">Set up tracking</button><div class="afk-cap" id="afk-isub"></div></div>' +
   '<div id="afk-main">' +
   '<div class="afk-card"><div class="afk-step"><b>1</b>Select in the timeline</div><div class="afk-p" id="afk-selinfo">Select the clip to follow, plus the title / image above it (Ctrl+click both). Then click the button.</div><button class="afk-btn" id="afk-use" style="margin-top:8px;width:100%">Use selected clips</button></div>' +

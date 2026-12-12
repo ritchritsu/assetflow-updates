@@ -58,7 +58,7 @@ function afq_unzoom(js){ var J = eval("(" + js + ")"), seq = app.project.activeS
    js: {t, s, path, factor (new pixels / old pixels)} -> {t, s} */
 function afq_swap(js){ var J = eval("(" + js + ")"), seq = app.project.activeSequence; if (!seq) return afq_json({ error: "Open a sequence in Premiere first." });
   var C = afk_find(seq.videoTracks[J.t], J.s); if (!C) return afq_json({ error: "Couldn't find the clip (was it moved?)." });
-  var info = afk_info(C, "V", J.t), r = eval("(" + afs_place(afk_json({ path: J.path, t: J.t, at: C.start.seconds, dur: C.end.seconds - C.start.seconds, bin: "AssetFlow Pictures" })) + ")");
+  var info = afk_info(C, "V", J.t), r = eval("(" + afs_place(afk_json({ path: J.path, t: J.t, at: C.start.seconds, dur: J.dur > 0 ? J.dur : C.end.seconds - C.start.seconds, bin: "AssetFlow Pictures" })) + ")");
   if (r.error) return afq_json(r);
   var N = afk_find(seq.videoTracks[r.track], r.s), mo = N ? afk_motion(N) : null;
   if (mo) { var sc = afk_prop(mo, ["Scale"]), po = afk_prop(mo, ["Position"]), ro = afk_prop(mo, ["Rotation"]), an = afk_prop(mo, ["Anchor Point"]);
@@ -66,7 +66,7 @@ function afq_swap(js){ var J = eval("(" + js + ")"), seq = app.project.activeSeq
     try { if (po && info.pos) po.setValue(info.pos, true); } catch (e) {}
     try { if (ro && typeof info.rot === "number") ro.setValue(info.rot, true); } catch (e) {}
     try { if (an && info.anchor) an.setValue(info.anchor, true); } catch (e) {} }   /* anchor is 0..1 when Premiere reports it that way: same picture shape, same spot */
-  try { C.disabled = true; } catch (e) {}
+  if (J.hide) { try { C.disabled = true; } catch (e) {} }   /* v100: the original stays on by default (Ritsu wants to compare both) */
   return afq_json({ t: r.track, s: r.s }); }
 /* Premiere's own video effects (for the command bar) */
 function afq_effects(){ var L = []; try { app.enableQE(); var r = qe.project.getVideoEffectList(); if (r && r.length) for (var i = 0; i < r.length; i++) L.push(String(r[i])); } catch (e) {}

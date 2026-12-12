@@ -625,12 +625,24 @@ def cmd_imgai(J):
     if big and op == "up": raise RuntimeError("That picture is already very sharp (%dx%d, bigger than 4K), so it doesn't need upscaling." % (rgba.shape[1], rgba.shape[0]))
     if big: say(ev="stage", id=J.get("id"), msg="Already bigger than 4K: background removed, upscale skipped.")   # keep the cut-out instead of throwing it away
     if op in ("up", "both") and not big:
-        A, S = _imgsess("up", J); h, w = rgba.shape[:2]
-        say(ev="stage", id=J.get("id"), msg="Upscaling 4x…")
-        rgba = A.upscale_rgba(S, rgba, prog=lambda f: say(ev="prog", id=J.get("id"), f=f, fps=0))
+        h, w = rgba.shape[:2]; pr = lambda f: say(ev="prog", id=J.get("id"), f=f, fps=0)
+        try: import torch; SM = _smooth()                       # v98: Real-ESRGAN in PyTorch (graphics card), photo or cartoon model, 2x/4x
+        except ImportError: SM = None
+        if SM:
+            import cv2
+            rgb, J["kind_used"], up = SM.picture_up(sys.modules[__name__], J, np.ascontiguousarray(rgba[..., :3]), prog=pr)
+            al = cv2.resize(rgba[..., 3], (rgb.shape[1], rgb.shape[0]), interpolation=cv2.INTER_CUBIC); rgba = np.dstack([rgb, al]); J["up_f"] = up
+        else:
+            A, S = _imgsess("up", J); say(ev="stage", id=J.get("id"), msg="Upscaling 4x…")
+            rgba = A.upscale_rgba(S, rgba, prog=pr)
         if rgba.shape[2] == 3: rgba = np.dstack([rgba, np.full(rgba.shape[:2], 255, np.uint8)])
     out = J["out"]; Image.fromarray(rgba, "RGBA").save(out + ".part.png"); os.replace(out + ".part.png", out)
-    say(ev="imgai", id=J.get("id"), out=out, w=int(rgba.shape[1]), h=int(rgba.shape[0]), up=4 if op in ("up", "both") and not big else 1, secs=round(time.time() - t0, 1))
+    say(ev="imgai", id=J.get("id"), out=out, w=int(rgba.shape[1]), h=int(rgba.shape[0]), up=(J.get("up_f") or 4) if op in ("up", "both") and not big else 1, kind=J.get("kind_used"), secs=round(time.time() - t0, 1))
+
+def _smooth():
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import af_smooth; return af_smooth
+def cmd_vidup(J): _smooth().cmd_vidup(sys.modules[__name__], J)
+def cmd_slowmo(J): _smooth().cmd_slowmo(sys.modules[__name__], J)
 
 def cmd_behind(J):
     """Text behind: the subject of a video stretch cut out (see-through everywhere else), to lay on top of a title.
@@ -685,7 +697,7 @@ def main():
         try: J = json.loads(line)
         except Exception: continue
         if J.get("cmd") == "quit": break
-        try: {"frame": cmd_frame, "preview": cmd_preview, "track": cmd_track, "probe": cmd_probe, "calib": cmd_calib, "diffbox": cmd_diffbox, "blur": cmd_blur, "captions": cmd_captions, "plane": cmd_plane, "stickrender": cmd_stickrender, "photo3d": cmd_photo3d, "behind": cmd_behind, "card": cmd_card, "imgai": cmd_imgai}[J["cmd"]](J)
+        try: {"frame": cmd_frame, "preview": cmd_preview, "track": cmd_track, "probe": cmd_probe, "calib": cmd_calib, "diffbox": cmd_diffbox, "blur": cmd_blur, "captions": cmd_captions, "plane": cmd_plane, "stickrender": cmd_stickrender, "photo3d": cmd_photo3d, "behind": cmd_behind, "card": cmd_card, "imgai": cmd_imgai, "vidup": cmd_vidup, "slowmo": cmd_slowmo}[J["cmd"]](J)
         except Exception as e: say(ev="error", id=J.get("id"), msg=str(e), tb=traceback.format_exc()[-1200:])
 
 if __name__ == "__main__":

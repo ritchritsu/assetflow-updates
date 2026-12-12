@@ -211,12 +211,12 @@ const slider = (id, label, min, max, step, def, unit) => '<div class="afx-row"><
 const fold = (id, body) => '<div class="afx-fold' + (LS.get("afx_" + id, "0") === "1" ? " open" : "") + '" id="' + id + '">' + body + "</div>";
 const P = el("div", null,
   '<div class="afx-sec"><h3>Quality check</h3><div class="afx-hint">Checks the open sequence before you export. Click a problem to jump there with its clips selected, then ↑ ↓ to step through them. The list updates by itself after you edit.</div>' +
-  '<div class="afx-row"><label><input type="checkbox" id="afx-qc-deep" ' + (LS.get("afx_qc_listen", "1") === "1" ? "checked" : "") + "> Also listen to the audio (dead air, clipping, volume jumps)</label></div>" +
+  '<div class="afx-row"><label><input type="checkbox" id="afx-qc-deep" ' + (LS.get("afx_qc_listen", "1") === "1" ? "checked" : "") + "> Also listen to the audio (silence, distortion, sudden volume changes)</label></div>" +
   '<div class="afx-btns"><button class="btn btn-primary" id="afx-qc-go">Check sequence</button><button class="btn btn-ghost" id="afx-qc-stop" disabled>Stop</button><button class="afx-gear" data-fold="afx-qc-fold" title="What counts as a problem">⚙ Settings</button></div>' +
   '<div class="afx-st" id="afx-qc-st"></div><div class="afx-bar"><div id="afx-qc-bar"></div></div>' +
   fold("afx-qc-fold", '<div class="afx-row"><label><input type="checkbox" id="afx-qc-auto" ' + (LS.get("afx_qc_auto2", "1") === "1" ? "checked" : "") + '> Update the list after each edit</label></div>' + slider("afx-qc-dead", "Dead air longer than", 1, 15, 0.5, 3, "s") + '<div class="afx-row"><label><input type="checkbox" id="afx-qc-edges" ' + (LS.get("afx_qc_edges", "1") === "1" ? "checked" : "") + '> Flag sound cut off at clip edges</label></div>' + slider("afx-qc-edge", "Edge counts as cut-off within", 4, 20, 1, 10, "dB") + slider("afx-qc-jump", "Volume jump bigger than", 3, 15, 1, 8, "dB")) + "</div>" +
-  '<div class="afx-sec"><h3>Room to breathe</h3><div class="afx-hint">Every cut gets real silence around the words: a little room before the first word and after the last, long pauses at cuts shortened, chopped words finished. It finds real words (game sound doesn\'t fool it) and never adds new ones. The result is a NEW sequence next to yours, with every clip still linked and in sync and a tiny fade on each audio cut. Your original sequence isn\'t touched.</div>' +
-  '<div class="afx-btns"><button class="btn btn-primary" id="afx-br-go">Give cuts room</button><button class="afx-gear" data-fold="afx-br-fold" id="afx-br-gear" title="How much room, and on which track"></button><button class="btn btn-ghost" id="afx-br-orig" style="display:none" title="Open the sequence you started from (it was not changed)">Back to original</button><button class="btn btn-ghost" id="afx-br-undo" style="display:none">Undo</button></div>' +
+  '<div class="afx-sec"><h3>Space around words at cuts</h3><div class="afx-hint">Every cut gets real silence around the words: a little room before the first word and after the last, long pauses at cuts shortened, chopped words finished. It finds real words (game sound doesn\'t fool it) and never adds new ones. The result is a NEW sequence next to yours, with every clip still linked and in sync and a tiny fade on each audio cut. Your original sequence isn\'t touched.</div>' +
+  '<div class="afx-btns"><button class="btn btn-primary" id="afx-br-go">Add space at cuts</button><button class="afx-gear" data-fold="afx-br-fold" id="afx-br-gear" title="How much room, and on which track"></button><button class="btn btn-ghost" id="afx-br-orig" style="display:none" title="Open the sequence you started from (it was not changed)">Back to original</button><button class="btn btn-ghost" id="afx-br-undo" style="display:none">Undo</button></div>' +
   fold("afx-br-fold", slider("afx-br-a3", "Before the first word", 0, 0.5, 0.01, 0.2, "s") + slider("afx-br-b3", "After the last word", 0, 0.6, 0.01, 0.25, "s") +
     '<div class="afx-row" style="color:#888;font-size:10px">0.20 + 0.25 = about 0.45 s between two sentences across a cut.</div>' +
     '<div class="afx-row"><span>Voice track</span><select id="afx-br-t" style="background:#2a2a2a;color:#eee;border:1px solid #444;border-radius:5px;font-size:11px;padding:3px"><option value="-1">Auto (most cuts)</option></select></div>' +
@@ -358,18 +358,27 @@ function roomPlan(S0, ti, o, SPC, spKey, edgeDecision){
     return (va < vb ? a : vb < va ? b : Math.round(v * fps)) / fps; };
   R.forEach((c, i) => { const sp = c.spd || 1, P = R[i - 1], N = R[i + 1], len = c.e - c.s;
     /* a cut inside one continuous take (same file, the sound carries straight on) is not a cut in what you hear: leave it */
-    const contP = !!P && P.path === c.path && Math.abs(P.e - c.s) < 0.02 && Math.abs(P.out - c.in) < 0.06, contN = !!N && N.path === c.path && Math.abs(N.s - c.e) < 0.02 && Math.abs(N.in - c.out) < 0.06;
+    /* a small gap in the media is fine, but replaying more than a frame of it is a real cut (a finished word can reach into what the next
+       clip plays; calling that "continuous" made a second run move edges again) */
+    const same = (A, B) => { const d = B.in - A.out, fm = fr * Math.max(A.spd || 1, B.spd || 1); return d < 0.06 && d > -Math.min(0.06, fm); };
+    const contP = !!P && P.path === c.path && Math.abs(P.e - c.s) < 0.02 && same(P, c), contN = !!N && N.path === c.path && Math.abs(N.s - c.e) < 0.02 && same(c, N);
     const dO = contN ? null : edgeDecision("o", c.out, SPC.get(spKey(c.path, c.out, "o")), o), dI = contP ? null : edgeDecision("i", c.in, SPC.get(spKey(c.path, c.in, "i")), o); let h = 0, tl = 0, fx = 0;
-    if (dO) { if (dO.k === "chop") st.flagged.push(c.e); else if (dO.t != null) { tl = snap((dO.t - c.out) / sp, (dO.lo - c.out) / sp, (dO.hi - c.out) / sp); if (dO.k === "fix") fx++; } }
-    if (dI) { if (dI.k === "chop") st.flagged.push(c.s); else if (dI.t != null) { h = snap((c.in - dI.t) / sp, (c.in - dI.hi) / sp, (c.in - dI.lo) / sp); if (dI.k === "fix") fx++; } }
+    if (dO) { if (dO.k === "chop") st.flagged.push(c.e); else if (dO.t != null) { tl = snap(((o.trim === false && dO.k === "fix" ? dO.hi : dO.t) - c.out) / sp, (dO.lo - c.out) / sp, (dO.hi - c.out) / sp); if (dO.k === "fix") fx++; } }
+    if (dI) { if (dI.k === "chop") st.flagged.push(c.s); else if (dI.t != null) { h = snap((c.in - (o.trim === false && dI.k === "fix" ? dI.lo : dI.t)) / sp, (c.in - dI.hi) / sp, (c.in - dI.lo) / sp); if (dI.k === "fix") fx++; } }
     /* only a clip with a whole word in it is touched: a breath, a laugh, a pause left on purpose or game sound stays exactly as it is */
     const lastEnd = dO && dO.t != null ? dO.lo : null, firstStart = dI && dI.t != null ? dI.hi : null;
     const noWord = (lastEnd != null && lastEnd <= (firstStart != null ? firstStart : c.in) + 0.03) || (firstStart != null && firstStart >= (lastEnd != null ? lastEnd : c.out) - 0.03);
+    /* trimming both ends would leave less than two frames: give back whole frames of a trimmed pause (never of a fixed word) before
+       giving up on the clip (a long pause before one chopped word used to be left in completely) */
+    if (!noWord && len + h + tl < Math.min(len, 2 * fr) - 1e-6) { let need = Math.min(len, 2 * fr) - (len + h + tl);
+      const back = (v, d) => { if (v >= 0 || !d || d.k === "fix" || need <= 1e-6) return v; const g = Math.min(-v, Math.ceil(need * fps - 1e-6) / fps); need -= g; return v + g; };
+      if (-h >= -tl) { h = back(h, dI); tl = back(tl, dO); } else { tl = back(tl, dO); h = back(h, dI); } }
     if (noWord || len + h + tl < Math.min(len, 2 * fr) - 1e-6) { if (dO && dO.k === "fix") st.flagged.push(c.e); if (dI && dI.k === "fix") st.flagged.push(c.s); h = 0; tl = 0; fx = 0; }
     /* never past the start or end of the recording */
     if (c.in - h * sp < 0) h = Math.floor(c.in / sp * fps + 1e-6) / fps;
     if (c.dur && c.out + tl * sp > c.dur) tl = Math.max(-len, Math.floor((c.dur - c.out) / sp * fps + 1e-6) / fps);
-    if (o.trim === false) { h = Math.max(0, h); tl = Math.max(0, tl); }   // "only add room": a long pause stays (battles, gameplay)
+    if (o.trim === false) { if (!(dI && dI.k === "fix")) h = Math.max(0, h); if (!(dO && dO.k === "fix")) tl = Math.max(0, tl); }   // "only add room": a long pause stays (battles, gameplay).
+    /* A chopped word is still fixed then, cutting as little as it can (it used to stay chopped, without a warning) */
     H[i] = h; Tl[i] = tl; st.fixed += fx; });
   /* new voice timeline: every clip keeps its order; new room is taken out of an existing gap first, a trimmed pause closes up */
   const NS = new Array(n), NE = new Array(n), NI = new Array(n), NO = new Array(n), GAP = new Array(n).fill(0), NGAP = new Array(n).fill(0);
@@ -417,13 +426,20 @@ function roomPlan(S0, ti, o, SPC, spKey, edgeDecision){
          (DOW4, 2026-12-01). It gets exactly the voice clip's new edges and the same head/tail change, so it stays in sync and is
          never trimmed away. */
       const q = c.path ? twinOf(c) : -1;
-      if (q >= 0) { const ni = c.in - H[q] * sp; L.push({ c, s: NS[q], e: NE[q], in: ni, out: ni + (NE[q] - NS[q]) * sp, j: q, twin: true }); st.twins = (st.twins || 0) + 1; return; }
+      if (q >= 0) { const v = R[q], s2 = NS[q] + (c.s - v.s), ni = c.in - H[q] * sp, cap = Math.max(dur, c.out); let e2 = Math.max(s2 + fr, NE[q] + (c.e - v.e));   // the same head/tail change as the voice; a lane a frame off the voice keeps that frame (it used to be snapped onto the voice even when nothing changed)
+        if (ni + (e2 - s2) * sp > cap + hf * sp) e2 = s2 + Math.max(fr, Math.floor((cap - ni) / sp * fps + 1e-6) / fps);   // never past the end of its file (or its own out point when the length is unknown)
+        L.push({ c, s: s2, e: e2, in: ni, out: ni + (e2 - s2) * sp, j: q, twin: true }); st.twins = (st.twins || 0) + 1; return; }
       const s2 = snapT(M(c.s, "s")); let e2 = s2 + (c.e - c.s);                 // anything else (b-roll, music, titles) moves as it is
       const eOnCut = n && R.some((v, i) => Math.abs(c.e - v.e) < hf || Math.abs(c.e - v.s) < hf);
       if (eOnCut) e2 = snapT(M(c.e, "e"));
       const still = !c.path || /\.(png|jpe?g|tga|tiff?|bmp|gif|psd|ai|eps|webp|exr|dpx|heic)$/i.test(c.path);
-      let o2 = c.in + (e2 - s2) * sp; if (!still && dur && o2 > dur) { e2 = s2 + Math.max(fr, (dur - c.in) / sp); o2 = c.in + (e2 - s2) * sp; }
+      const cap = Math.max(dur, c.out);   // length of the file unknown: never past the clip's own out point (the media may end there)
+      let o2 = c.in + (e2 - s2) * sp; if (!still && o2 > cap + hf * sp) { e2 = s2 + Math.max(fr, Math.floor((cap - c.in) / sp * fps + 1e-6) / fps); o2 = c.in + (e2 - s2) * sp; }
       L.push({ c, s: s2, e: snapT(e2) > s2 ? snapT(e2) : s2 + fr, in: c.in, out: c.in + ((snapT(e2) > s2 ? snapT(e2) : s2 + fr) - s2) * sp, j: -1 }); });
+    /* never before the start of a file. Done before the clean-up (it used to run after it), so a clip that has to start later because
+       its file has no more footage before it still gets the gap closed by its neighbour, or reported (a b-roll clip cut exactly like a voice
+       clip whose head got room left a black gap nobody was told about) */
+    L.forEach(x => { if (x.in < 0) { const d = -x.in / (x.c.spd || 1); x.s += d; x.in = 0; if (x.e - x.s < fr) { x.e = x.s + fr; x.out = fr * (x.c.spd || 1); } } });
     /* clean up the track: in order, never overlapping, nothing thinner than a frame; video clips that touched still touch (no black frames) */
     L.sort((a, b) => a.s - b.s || a.c.s - b.c.s);
     const keepTouch = kind === "V";
@@ -434,8 +450,7 @@ function roomPlan(S0, ti, o, SPC, spKey, edgeDecision){
         let g = B.s - A.e; const roomA = A.c.dur && !/\.(png|jpe?g|gif|psd|tiff?)$/i.test(A.c.path || "") ? Math.max(0, (A.c.dur - A.out) / sa) : (A.c.path ? 0 : Infinity);
         const grow = Math.min(g, Math.floor(roomA * fps + 1e-6) / fps); if (grow > 1e-6) { A.e += grow; A.out += grow * sa; g -= grow; }
         if (g > hf) { const back = Math.min(g, Math.floor(Math.max(0, B.in) / sb * fps + 1e-6) / fps); if (back > 1e-6) { B.s -= back; B.in -= back * sb; g -= back; } }
-        if (g > hf) st.gapsLeft++; } }
-    L.forEach(x => { if (x.in < 0) { const d = -x.in / (x.c.spd || 1); x.s += d; x.in = 0; } }); }));
+        if (g > hf) st.gapsLeft++; } } }));
   R.forEach((c, i) => { if (H[i] > 1e-6 || Tl[i] > 1e-6) st.ext++; if (H[i] < -1e-6 || Tl[i] < -1e-6) st.trim++; if (Math.abs(H[i]) < 1e-6 && Math.abs(Tl[i]) < 1e-6) st.none++; });
   st.secs = n ? (NE[n - 1] - R[n - 1].e) : 0;
   const moved = ["V", "A"].reduce((m, kd) => m + out[kd].reduce((m2, L) => m2 + L.filter(x => Math.abs(x.s - x.c.s) > 1e-4 || Math.abs(x.e - x.c.e) > 1e-4 || Math.abs(x.in - x.c.in) > 1e-4).length, 0), 0);
@@ -533,7 +548,7 @@ function videoGapPlan(S, maxGap){ const fr = 1 / (S.fps || 30), off = c => c.in 
     for (let q = k; q < L.length && L[q].s < c.e; q++) if (L[q].e > c.s) R.push(L[q]); return R; };
   const audioOf = c => { let best = null, bo = 0; near(c).forEach(a => { if (a.path !== c.path || Math.abs((a.spd || 1) - (c.spd || 1)) > 0.002 || Math.abs(off(a) - off(c)) > fr * 1.5) return; const ov = Math.min(a.e, c.e) - Math.max(a.s, c.s); if (ov > bo) { bo = ov; best = a; } }); return best; };
   S.v.forEach((tr, t) => { const L = tr.clips.slice().sort((a, b) => a.s - b.s), N = L.map(c => [c.s, c.e]);
-    for (let q = 0; q + 1 < L.length; q++) { const c1 = L[q], c2 = L[q + 1], g = c2.s - N[q][1]; if (g < fr * 0.5 || g > maxGap) continue;
+    for (let q = 0; q + 1 < L.length; q++) { const c1 = L[q], c2 = L[q + 1], g = c2.s - N[q][1]; if (g < fr * 0.5 || g > maxGap + 1e-3) continue;
       const a1 = audioOf(c1); if (a1 && a1.e > N[q][1] + fr * 0.5) N[q][1] = Math.min(a1.e, c2.s);
       const a2 = audioOf(c2); if (c2.s - N[q][1] > fr * 0.5 && a2 && a2.s < c2.s - fr * 0.5) N[q + 1][0] = Math.max(a2.s, N[q][1], c2.s - c2.in / (c2.spd || 1));
       if (N[q + 1][0] - N[q][1] < g - 1e-4) { n++; secs += g - Math.max(0, N[q + 1][0] - N[q][1]); } }
@@ -561,7 +576,7 @@ $("afx-br-go").onclick = async () => { ROOM = true; if (busy) return; busy = tru
     if (stop) { st("Stopped."); return; }
     const t0 = Date.now(), p = roomPlan(S, ti, o, SPC, spKey, edgeDecision), x = p.st;
     if (!p.moved) { st("Cuts already good: nothing to change."); return; }
-    if (!confirm("Room to breathe on " + S.a[ti].name + ":\n\n• " + x.ext + " cuts get a little room\n• " + x.trim + " long pauses at cuts shortened\n• " + x.fixed + " chopped words finished\n• " + x.none + " cuts already right or with no talking at the edge (left as they are)\n• " + (x.secs >= 0 ? "+" : "") + x.secs.toFixed(1) + " s overall" + (x.flagged.length ? "\n• " + x.flagged.length + " chopped words couldn't be fixed (left for you to check)" : "") + (o.fades === "2f" ? "\n• a tiny 2-frame fade on every audio cut" : "") + "\n\nThis makes a NEW sequence next to \"" + S.name + "\" (yours stays exactly as it is).")) { st("Cancelled."); return; }
+    if (!confirm("Space around words at cuts on " + S.a[ti].name + ":\n\n• " + x.ext + " cuts get a little room\n• " + x.trim + " long pauses at cuts shortened\n• " + x.fixed + " chopped words finished\n• " + x.none + " cuts already right or with no talking at the edge (left as they are)\n• " + (x.secs >= 0 ? "+" : "") + x.secs.toFixed(1) + " s overall" + (x.flagged.length ? "\n• " + x.flagged.length + " chopped words couldn't be fixed (left for you to check)" : "") + (o.fades === "2f" ? "\n• a tiny 2-frame fade on every audio cut" : "") + "\n\nThis makes a NEW sequence next to \"" + S.name + "\" (yours stays exactly as it is).")) { st("Cancelled."); return; }
     st("Writing the new sequence…"); const name = S.name + " - room", w = roomXml(S.xml, S, p, Object.assign({ name }, o), DOMParser, XMLSerializer);
     const f = path.join(os_ ? os_.tmpdir() : extDir(), "assetflow_room_" + Date.now() + ".xml"); fs.writeFileSync(f, w.xml, "utf8");
     st("Opening it in Premiere…"); const r = JSON.parse(await call("afx_importVersion", { path: f.replace(/\\/g, "/"), name })); try { fs.unlinkSync(f); } catch (e) {}

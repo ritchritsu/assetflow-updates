@@ -9,7 +9,7 @@ const label = name => [...document.querySelectorAll("#sidebar .cat-section-label
 
 /* The sidebar, grouped by what you're doing. This one place decides where every page goes, so each has an obvious home:
    Library + Get assets (as before), then Edit · Motion · Pictures · Sound · Finish. Pages that load late are put in place when they appear. */
-const SECTIONS = [["Edit", ["afw-nav", "afp-nav", "afg-nav", "afmm-nav", "aft-nav"]], ["Motion", ["afa-nav", "afe-nav", "afz-nav", "aftr-nav", "afk-nav", "afs-nav"]], ["Pictures", ["afi-nav", "afs3-nav"]],
+const SECTIONS = [["Edit", ["afw-nav", "afp-nav", "afg-nav", "afmm-nav", "afcl-nav", "aft-nav"]], ["Motion", ["afa-nav", "afe-nav", "afz-nav", "aftr-nav", "afk-nav", "afs-nav"]], ["Pictures", ["afi-nav", "afs3-nav"]],
   ["Sound", ["afv-nav", "afr-nav", "afl-nav"]], ["Finish", ["markers-nav-item", "afx-nav-qc"]]];
 let arranging = false;
 function sidebar(){
@@ -57,7 +57,7 @@ function xyMode(){ if (XYMODE) return XYMODE; const host = document.getElementBy
 window._afXY = function(el, e){ const W = el.clientWidth || 1, H = el.clientHeight || 1, r = el.getBoundingClientRect(), z = zoomOf(el), k = Math.abs(z - 1) < 1e-3 || xyMode() === 1 ? 1 : z;
   return [(e.clientX / k - r.left) * W / (r.width || W), (e.clientY / k - r.top) * H / (r.height || H), W, H]; };
 
-const SUM = { "aft-caps": "word-by-word or editable", "aft-sfx": "whooshes lined up on cuts", "aft-loud": "punch in on shouts and hits", "aft-bleep": "silence + bleep bad words", "aft-mus": "song ends exactly on time", "aft-batch": "one setting on many clips", "aft-fitc": "fit or fill the frame", "aft-unnest": "nest back into clips", "aft-clean": "unused items, tidy bins", "aft-relink": "find missing media", "aft-export": "many presets in one go", "aft-wc": "edit by transcript" };
+const SUM = { "aft-caps": "word-by-word or editable", "aft-sfx": "whooshes lined up on cuts", "aft-loud": "punch in on shouts and hits", "aft-bleep": "silence + bleep bad words", "aft-mus": "song ends exactly on time", "aft-batch": "one setting on many clips", "aft-fitc": "fit or fill the frame", "aft-unnest": "turn a nest back into its clips", "aft-clean": "unused items, tidy bins", "aft-relink": "relink offline media", "aft-export": "many presets in one go", "aft-wc": "edit by transcript" };
 const GROUPS = [["On the timeline", ["aft-caps", "aft-sfx", "aft-loud", "aft-bleep", "aft-mus", "aft-batch", "aft-fitc", "aft-unnest"]], ["Project", ["aft-clean", "aft-relink"]], ["Export", ["aft-export"]], ["Apps", ["aft-wc"]]];
 function tools(){
   const box = document.getElementById("aft-cards"); if (!box) return false;
@@ -132,7 +132,7 @@ function heads(){ let all = true; for (const [nav, sel] of HEADS) { const n = do
 /* Empty pages say what to do next, instead of the same "Nothing here yet" everywhere */
 (function(){ const se = window.showEmpty; if (typeof se !== "function" || se._afl) return;
   const W = function(kind){ const r = se.apply(this, arguments); try { if (kind === "category") { const c = typeof currentCat !== "undefined" ? currentCat : "";
-      const T = { favorites: ["\u2b50", "No favorites yet", "Click the \u2606 on any card (or right-click \u203a Toggle Favorite) to keep it here."],
+      const T = { favorites: ["\u2b50", "No favorites yet", "Click the \u2606 on any card (or right-click \u203a Add to / remove from Favorites) to keep it here."],
         recent: ["\ud83d\udd52", "Nothing used yet", "Assets you put into Premiere show up here, newest first."] }[c] || ["\ud83d\udced", "Nothing here yet", "No files of this kind in your library folders yet. Add some, then press R (or \u21bb at the top) to rescan."];
       const i = document.getElementById("empty-icon"), t = document.getElementById("empty-title"), d = document.getElementById("empty-desc"); if (i) i.textContent = T[0]; if (t) t.textContent = T[1]; if (d) d.textContent = T[2]; } } catch (e) {} return r; };
   W._afl = 1; window.showEmpty = W; })();

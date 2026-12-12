@@ -726,7 +726,7 @@ def run(job):
         s = Separator(output_dir=work, output_format="WAV", model_file_dir=models, use_autocast=gpu, mdxc_params=p, log_level=40)
         s.load_model(model_filename=model); return s
     def outputs(res): return [r if os.path.isabs(r) else os.path.join(work, r) for r in (res or [])]
-    sep = sep_for(VOICE_MODEL); say(ev="stage", msg="Separating the voice…")
+    sep = sep_for(job.get("model_file") or VOICE_MODEL); say(ev="stage", msg="Separating the voice…")
     for it in todo:
         cur["len"] = max(0.1, it["b"] - it["a"])
         if it.get("direct"): src = it["file"]
@@ -741,6 +741,18 @@ def run(job):
         res = outputs(sep.separate(src))
         voc = [f for f in res if "(vocals)" in os.path.basename(f).lower()]; oth = [f for f in res if f not in voc]
         if not voc or not oth: raise RuntimeError("The voice model gave unexpected files: " + ", ".join(os.path.basename(f) for f in res))
+        if len(oth) > 1:   # Demucs: drums + bass + other (+ guitar, piano) together = everything but the voice
+            import numpy as np, soundfile as sf
+            acc, sr_ = None, SR
+            for f in oth:
+                x, sr_ = sf.read(f, dtype="float32", always_2d=True)
+                if acc is None: acc = x.copy()
+                else: n_ = min(len(acc), len(x)); acc = acc[:n_] + x[:n_]
+            mixf = os.path.join(work, "mix_%s.wav" % it["key"]); sf.write(mixf, np.clip(acc, -1.0, 1.0), sr_, subtype="PCM_16")
+            for f in oth:
+                try: os.remove(f)
+                except Exception: pass
+            oth = [mixf]; res = voc[:1] + oth
         os.makedirs(os.path.dirname(it["out_voice"]), exist_ok=True)
         shutil.move(voc[0], it["raw_voice"] if clean else it["out_voice"]); shutil.move(oth[0], it["out_rest"])
         for f in res[2:]:

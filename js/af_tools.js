@@ -37,7 +37,7 @@ const B = window._afTools.card("aft-batch",
   '<div class="aft-row"><select id="aft-what"><option value="scale">Scale (%)</option><option value="pos">Position (X, Y in pixels)</option><option value="rot">Rotation (°)</option><option value="opa">Opacity (%)</option><option value="vol">Volume (dB)</option><option value="fx">An effect setting…</option></select>' +
   '<select id="aft-fx" style="display:none"></select><input type="number" id="aft-v1" step="any" value="100"><input type="number" id="aft-v2" step="any" style="display:none"></div>' +
   '<div class="aft-row"><label><input type="checkbox" id="aft-keys"> Also change clips that have keyframes on it (sets every keyframe)</label></div>' +
-  '<div class="aft-row"><button class="aft-btn" id="aft-apply">Apply to selected clips</button><button class="aft-btn g" id="aft-reload">Read selection</button></div><div class="aft-out" id="aft-bout"></div>');
+  '<div class="aft-row"><button class="aft-btn" id="aft-apply">Apply to selected clips</button><button class="aft-btn g" id="aft-reload">Read the selected clip</button></div><div class="aft-out" id="aft-bout"></div>');
 let info = null;
 const what = () => $("aft-what").value;
 function drawWhat(){ const w = what(); $("aft-fx").style.display = w === "fx" ? "" : "none"; $("aft-v2").style.display = w === "pos" ? "" : "none";
@@ -57,7 +57,7 @@ $("aft-apply").onclick = async () => { const b = $("aft-apply"); if (b.disabled)
     else if (w === "opa") job = { comp: "Opacity", param: "Opacity", value: v1, kind: "V" };
     else if (w === "vol") job = { comp: "Volume", param: "Level", value: Math.pow(10, (v1 - 15) / 20), kind: "A" };   // Premiere's Level: 0 dB = 0.1778
     else if (w === "pos") { if (!info) await readSel(); if (!isFinite(v2)) throw new Error("Type both X and Y."); job = { comp: "Motion", param: "Position", value: [v1 / info.W, v2 / info.H], kind: "V" }; }
-    else { const o = $("aft-fx").value; if (!o) throw new Error("Pick an effect setting (select a clip that has it, then Read selection)."); const [c, p, k] = JSON.parse(o); job = { comp: c, param: p, value: v1, kind: k }; }
+    else { const o = $("aft-fx").value; if (!o) throw new Error("Pick an effect setting (select a clip that has it, then Read the selected clip)."); const [c, p, k] = JSON.parse(o); job = { comp: c, param: p, value: v1, kind: k }; }
     job.keys = keys; const r = await callJ("aft_batch", job);
     $("aft-bout").innerHTML = "✓ Changed " + r.done + " clip" + (r.done === 1 ? "" : "s") + "." + (r.keyed ? " " + r.keyed + " skipped (keyframed: tick the box to change them too)." : "") + (r.missing ? " " + r.missing + " don't have that setting." : "") + (r.done ? " Ctrl+Z undoes it one clip at a time." : "");
     blog("batch " + JSON.stringify(job) + " -> " + JSON.stringify(r)); }
@@ -104,7 +104,7 @@ $("aft-sort").onclick = async () => { if (!scan) return; const names = { video: 
 
 /* ---------- One-click relink ---------- */
 window._afTools.card("aft-relink",
-  '<div class="aft-t">Relink offline media</div><div class="aft-p">Finds every offline file by its name, preferring matches in the same folder structure, and relinks them all at once. If a whole folder moved, one match finds the rest instantly.</div>' +
+  '<div class="aft-t">Find missing files</div><div class="aft-p">Finds every offline file by its name, preferring matches in the same folder structure, and relinks them all at once. If a whole folder moved, one match finds the rest instantly.</div>' +
   '<div class="aft-row"><span>Look in</span><select id="aft-where"><option value="drives">All drives</option><option value="pick">A folder I choose…</option></select><button class="aft-btn" id="aft-rl">Find and relink</button><button class="aft-btn g" id="aft-rlstop" style="display:none">Stop</button></div><div class="aft-out" id="aft-rout"></div>');
 const SKIP = /^(\$recycle\.bin|system volume information|windows|program files|program files \(x86\)|programdata|appdata|node_modules|\.git|\$windows\.~bt|recovery|msocache)$/i;
 let rlStop = false;
@@ -146,7 +146,7 @@ window._afTools.card("aft-export",
   '<div class="aft-t">Export several versions at once</div><div class="aft-p">Tick the presets you want: the open sequence is queued in Media Encoder once per preset (e.g. YouTube master + client preview), named after the sequence and preset.</div>' +
   '<div id="aft-plist" style="max-height:170px;overflow-y:auto;margin-top:8px;font-size:11px;color:var(--text2,#bbb)"></div>' +
   '<div class="aft-row"><span>Save to</span><input id="aft-out" style="flex:1;min-width:120px" placeholder="folder"><button class="aft-btn g" id="aft-outpick">…</button></div>' +
-  '<div class="aft-row"><label><input type="checkbox" id="aft-inout"> Only In to Out</label><label><input type="checkbox" id="aft-start" checked> Start right away</label></div>' +
+  '<div class="aft-row"><label><input type="checkbox" id="aft-inout"> Only between In and Out</label><label><input type="checkbox" id="aft-start" checked> Start right away</label></div>' +
   '<div class="aft-row"><button class="aft-btn" id="aft-exp">Queue in Media Encoder</button><button class="aft-btn g" id="aft-prel">Find presets</button></div><div class="aft-out" id="aft-eout"></div>');
 const LSx = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : v; } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} } };
 /* your saved presets (Media Encoder / Premiere) + the common built-in ones */
@@ -190,7 +190,7 @@ function capFile(info){ const pj = info.project; if (!pj) throw new Error("Save 
     if (M.length) return M[0]; }
   throw new Error("No WordCut transcript for “" + info.name + "”. Transcribe it in WordCut first."); }
 /* WordCut's word times are from when it transcribed. Words also remember where they are in the original audio file (p, m, me),
-   so each one is placed where that audio plays on the timeline NOW: captions follow Room to breathe, trims and moves, and cut words drop out. */
+   so each one is placed where that audio plays on the timeline NOW: captions follow Space around words at cuts, trims and moves, and cut words drop out. */
 function remapWords(words, S){ if (!S || !S.a) return words;
   const by = new Map(); S.a.forEach(t => { if (t.mute) return; t.clips.forEach(c => { if (c.dis || !c.path) return; const k = c.path.replace(/\\/g, "/").toLowerCase(); if (!by.has(k)) by.set(k, []); by.get(k).push(c); }); });
   /* per file: clips in source order + the furthest out point so far, so the clips playing a given moment are found by binary search (a long edit has thousands) */
@@ -419,7 +419,7 @@ $("aft-ungo").onclick = async () => { const o = $("aft-unout"), b = $("aft-ungo"
 
 /* ---------- WordCut (same engine as AssetFlow's speech tools) ---------- */
 window._afTools.card("aft-wc",
-  '<div class="aft-t">WordCut</div><div class="aft-p">Edit by transcript. WordCut is built into AssetFlow now: it has its own tab under Edit, sharing the same speech engine as Room to breathe and captions.</div>' +
+  '<div class="aft-t">WordCut</div><div class="aft-p">Edit by transcript. WordCut is built into AssetFlow now: it has its own tab under Edit, sharing the same speech engine as Space around words at cuts, and captions.</div>' +
   '<div class="aft-row"><button class="aft-btn" id="aft-wcgo">Go to WordCut</button></div><div class="aft-out" id="aft-wcout"></div>');
 $("aft-wcgo").onclick = () => { const n = document.getElementById("afw-nav"); if (n) n.click(); else { try { new CSInterface().requestOpenExtension("com.wordcut.panel", ""); } catch (e) {} } };
 

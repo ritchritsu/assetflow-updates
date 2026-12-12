@@ -951,7 +951,7 @@ function soundAt(c, t){ const E = envFor(c), D = envDb(c);
   if (E && vAt(E, t) >= vSoft(E)) return true; return loud != null && loud >= 8; }
 /* Where does one word end and the next begin when there is no silence between them ("heyguys")? Recogniser stamps can be
    0.2 s off, so look for the quietest moment (loudness dip between syllables) in a window around the stamps. */
-function splitPoint(c, t0, t1, target){ const D = envDb(c); if (!D || t1 - t0 < 0.04) return target;
+function splitPoint(c, t0, t1, target, lean){ const D = envDb(c); if (!D || t1 - t0 < 0.04) return target;
   const at = k => D.db[Math.max(0, Math.min(D.db.length - 1, k))], sm = k => (at(k - 1) + 2 * at(k) + at(k + 1)) / 4, W = Math.round(0.12 / D.hop);
   const T = [], S = []; for (let t = t0; t <= t1 + 1e-9; t += D.hop) { T.push(t); S.push(soundAt(c, t)); }
   const firstS = S.indexOf(true), lastS = S.lastIndexOf(true);
@@ -962,16 +962,22 @@ function splitPoint(c, t0, t1, target){ const D = envDb(c); if (!D || t1 - t0 < 
     for (let d = 1; d <= W; d++) { L = Math.max(L, sm(k - d)); R = Math.max(R, sm(k + d)); }
     const depth = Math.min(L, R) - v;   /* a dip between syllables: louder on BOTH sides (not the quiet start of the speech) */
     if (depth < 2 || Math.abs(t - target) > 0.2) continue; const sc = depth - Math.abs(t - target) * 15; if (sc > bs) { bs = sc; best = t; } }
-  return gap != null ? gap : best == null ? target : best; }
+  if (gap != null) return gap; if (best == null) return target;
+  /* a quiet stretch is often the gap AND the soft start of the next word ("s", "h", "f"): the quietest point can sit inside that soft start.
+     lean = -1 (the kept word comes after) / +1 (before): slide to the end of the quiet stretch away from the kept word, so its soft start stays */
+  if (lean) { const k0 = Math.round((best - D.off) / D.hop), v0 = sm(k0), kmin = Math.ceil((t0 - D.off) / D.hop - 1e-9), kmax = Math.floor((t1 - D.off) / D.hop + 1e-9); let k = k0;
+    while (k + lean >= kmin && k + lean <= kmax && Math.abs(k + lean - k0) * D.hop <= 0.12 && sm(k + lean) <= v0 + 2) k += lean;
+    return D.off + k * D.hop; }
+  return best; }
 /* edge of a deleted run next to a kept word: in a real gap -> just outside the kept word's sound; in continuous speech -> the dip.
    lim = middle of the deleted run, so the two edges of a short deletion can never cross */
 function cutEdge(del, keep, side, lim){ if (!keep || keep.c !== del.c) return null;
   if (side === "end") { const oD = offsetOf(del, keep.s), oK = onsetOf(keep, del.e);
     if (oK - oD > 0.06) return Math.min(oK - 0.03, Math.max(oD + 0.02, del.e + 0.04));
-    const lo = Math.max(lim, Math.min(del.e, keep.s) - 0.15); return splitPoint(del.c, lo, Math.max(lo, keep.s + 0.03), Math.max(lo, (del.e + keep.s) / 2)); }   /* never past the kept word's own stamp */
+    const lo = Math.max(lim, Math.min(del.e, keep.s) - 0.15); return splitPoint(del.c, lo, Math.max(lo, keep.s + 0.03), Math.max(lo, (del.e + keep.s) / 2), -1); }   /* never past the kept word's own stamp */
   const oK = offsetOf(keep, del.s), oD = onsetOf(del, keep.e), safe = Math.min(wordEnd(keep), del.s - 0.02, lim);   /* a kept word with a squashed end stamp is never clipped */
   if (oD - oK > 0.06) return Math.max(safe, oK + 0.03, Math.min(oD - 0.02, del.s - 0.04));
-  const hi = Math.min(lim, Math.max(keep.e, del.s) + 0.15); return Math.max(safe, splitPoint(del.c, Math.min(hi, keep.e - 0.03), hi, Math.min(hi, (keep.e + del.s) / 2))); }
+  const hi = Math.min(lim, Math.max(keep.e, del.s) + 0.15); return Math.max(safe, splitPoint(del.c, Math.min(hi, keep.e - 0.03), hi, Math.min(hi, (keep.e + del.s) / 2), 1)); }
 /* cache kept OUTSIDE the word objects (a WeakMap), so saving/undo never copies it */
 const ONC = new WeakMap(), OFC = new WeakMap();
 function onsetOf(w, floor){ const E0 = envFor(w.c) || envDb(w.c), m = ONC.get(w); if (m && m.t === w.s && m.f === floor && m.E === E0) return m.v; const v = onsetOf0(w, floor); ONC.set(w, { t: w.s, f: floor, E: E0, v }); return v; }

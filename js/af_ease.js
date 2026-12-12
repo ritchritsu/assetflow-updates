@@ -111,9 +111,9 @@ const Pn = el("div", null, '<div class="afe-wrap">' +
   '<button class="afe-link" id="afe-more">More curves ▾</button><div class="afe-chips" id="afe-chips"></div></div></div>' +
   '<details class="afe-adv" id="afe-adv"><summary>More options</summary>' +
   '<div class="afe-row"><input class="afe-in" id="afe-num" spellcheck="false" title="The curve as 4 numbers (cubic-bezier). Paste numbers from Flow, CSS or easings.net here"><button class="afe-icon" id="afe-copy" title="Copy the numbers">Copy</button><button class="afe-icon" id="afe-save" title="Keep this curve in your list">☆ Save</button></div>' +
-  '<div class="afe-row"><span>Keyframe detail</span><div class="afe-seg" id="afe-step"><button data-v="1">every frame</button><button data-v="2">every 2</button><button data-v="3">every 3</button></div></div>' +
+  '<div class="afe-row"><span>Keyframes added</span><div class="afe-seg" id="afe-step"><button data-v="1">every frame</button><button data-v="2">every 2 frames</button><button data-v="3">every 3 frames</button></div></div>' +
   '<p>How often AssetFlow adds a keyframe along the curve. Every 2 frames looks the same as every frame and is lighter.</p>' +
-  '<label class="afe-opt afe-row"><input type="checkbox" id="afe-real"><span>Real Bezier handles<p>Instead of extra keyframes, Apply puts real handles on your keyframes (you can drag them in Premiere later). To do that it saves, closes and reopens your project, which takes a few seconds.</p></span></label>' +
+  '<label class="afe-opt afe-row"><input type="checkbox" id="afe-real"><span>Real curve handles (no extra keyframes)<p>Instead of extra keyframes, Apply puts real handles on your keyframes (you can drag them in Premiere later). To do that it saves, closes and reopens your project, which takes a few seconds.</p></span></label>' +
   '</details>' +
   '<div class="afe-bar">' +
   '<div class="afe-row"><button class="afe-ghost afe-loop" id="afe-loop" title="Plays the animation over and over in Premiere\'s Program Monitor so you see the real thing; your changes show up as you drag (Space)">▶ Preview</button><button class="afe-go" id="afe-go">✓ Apply</button></div>' +
@@ -363,7 +363,7 @@ async function resume(){ let P = null; try { P = JSON.parse(LS.get("afe_pending"
   resuming = true; busy = true; ui(); st(spin("Finishing the real-handles apply (waiting for the project)…"));
   let f = null; for (let i = 0; i < 180; i++) { try { f = await call("afe_find", P); } catch (e) { f = { error: e.message }; } if (!f.wait) break; await sleep(1000); }
   LS.del("afe_pending"); logLine("resumed: " + JSON.stringify(f)); resuming = false; busy = false; ui();
-  if (f && f.ok) { await read(true); st("✓ Real Bezier handles applied (" + esc((P.names || []).join(", ")) + "): the project was reloaded", "ok"); }
+  if (f && f.ok) { await read(true); st("✓ Real curve handles applied (" + esc((P.names || []).join(", ")) + "): the project was reloaded", "ok"); }
   else st("⚠ The handles are saved in your project. If it isn't open, open it again (File › Open Recent)", "warn"); }
 function writeSafe(file, buf){ const tmp = file + ".afe_new"; fs.writeFileSync(tmp, buf); fs.renameSync(tmp, file); }
 async function real(){
@@ -433,7 +433,7 @@ async function real(){
     S.clips.forEach(cl => { cl.touched = cl.props.map(pkey).filter(k => !off.has(k)); cl.eased = cl.touched.length > 0; if (cl.eased) LS.set(origKey(S.seq, cl), JSON.stringify({ props: cl.props, touched: cl.touched })); });
     render(); const good = done.length - bad.length;
     if (!good) st("✓ Curve on " + clipsTxt(clips.length) + " as in-between keys: Premiere played the handles differently than expected (written to AssetFlow\\ease_log.txt so it can be fixed) · " + secs(), "warn");
-    appliedAs = applyKey(); if (good) st("✓ Done! Real Bezier handles on " + good + " setting" + (good === 1 ? "" : "s") + (redo.length ? " · in-between keys on " + redo.map(([x, p]) => p.name).join(", ") + (bad.length ? " (Premiere played those handles differently)" : " (overshoot on a Position path)") : "") +
+    appliedAs = applyKey(); if (good) st("✓ Done! Real curve handles on " + good + " setting" + (good === 1 ? "" : "s") + (redo.length ? " · in-between keys on " + redo.map(([x, p]) => p.name).join(", ") + (bad.length ? " (Premiere played those handles differently)" : " (overshoot on a Position path)") : "") +
       (unknown.length ? " · couldn't double-check " + unknown.length : "") + " · " + secs(), redo.length ? "warn" : "ok");
     return true;
   } catch (e) { logLine("error at " + stage + ": " + e.message);

@@ -256,9 +256,9 @@ async function apply(){ const Q = seqQuads(), n = Q.length, t0 = Date.now();
     await ask("stickrender", { img: ctx.tg.path, W: ctx.SW, H: ctx.SH, fps: ctx.fps, quads: Q.map(q => q.flat()), out, blend: $("afs-blend").checked, bg: ctx.bg, bgq: (ctx.bgq || quad).flat(), mblur: $("afs-mb").checked }, m => { if (m.ev === "prog") { prog(m.f); sub("Putting the picture into the shot… " + Math.round(m.f * 100) + "%"); } });
     if (undo && undo.placed) { try { await callJ("afs_remove", undo.placed); } catch (e) {} }
     sub("Adding it to your timeline…"); const p = await callJ("afs_place", { path: out, t: ctx.src.t, at: ctx.r0, dur: ctx.r1 - ctx.r0 });
-    await callJ("afs_enable", { t: ctx.tg.t, s: ctx.tg.s, on: false });
+    /* v100: the original picture stays on (Ritsu wants to compare both) */
     undo = { placed: { t: p.track, s: p.s }, hidden: { t: ctx.tg.t, s: ctx.tg.s } };
-    return "on <b>V" + (p.track + 1) + "</b> (your original picture is switched off, not deleted)"; }
+    return "on <b>V" + (p.track + 1) + "</b> (your original picture is still on underneath, so you can compare)"; }
   /* titles / graphics: Corner Pin keyframes. Map the graphic's visible box onto the surface */
   if (!ctx.box) { sub("Finding where your title sits…");
     try { const t = Math.round(refT * ctx.fps) / ctx.fps, A = await exportAt(t, []), B = await exportAt(t, [{ t: ctx.tg.t, s: ctx.tg.s }]); const r = A && B ? await ask("diffbox", { a: A, b: B }) : null;
